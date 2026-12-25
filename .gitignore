@@ -1,0 +1,17 @@
+.toolchain/
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+app/build/
+signing/*.p12
+*.log
+shot_*.png
+tmpweb/
+emulator.log
+.tools/
+__pycache__/
+*.pyc
+release/

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tag key storing the running ValueAnimator of animateViewHeight (Motion.kt). -->
+    <item name="ui_height_animator_tag" type="id"/>
+    <item name="ui_row_height_anim_tag" type="id"/>
+</resources>
