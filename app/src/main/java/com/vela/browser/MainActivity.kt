@@ -228,6 +228,13 @@ class MainActivity : Activity(), BrowserHost {
             if (lastDark != palette().dark) { recreate(); return }
             applyConfiguredOrientation()
             applyToolbarPosition()
+            // onPause() pauses the current WebView. Resume it when the activity comes back;
+            // otherwise the page stops drawing and only the theme background is left on screen.
+            current?.let { tab ->
+                if (!tab.destroyed) {
+                    try { tab.webView.onResume() } catch (_: Exception) { }
+                }
+            }
             refreshMainBackHandler()
             // A site config changed in SiteConfigActivity/SiteSettingsActivity bumps the store
             // revision: reapply every tab and reload web pages so UA/JS/images/text-size take
