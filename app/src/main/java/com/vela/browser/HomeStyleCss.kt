@@ -124,12 +124,12 @@ object HomeStyleCss {
         a(".box { margin:4px 0; }")
         a("}")
         if (searchEnabled) {
-            a("#content { top: 25%; transition: 0.14s; }")
-            a("@media only screen and (min-height:250px) { #content { top: 62px } }")
-            a("@media only screen and (min-height:350px) { #content { top: 87px } }")
-            a("@media only screen and (min-height:450px) { #content { top: 135px } }")
-            a("@media only screen and (min-height:650px) { #content { top: 195px } }")
-            a("@media only screen and (min-height:850px) { #content { top: 255px } }")
+            a("#content { top: calc(25% - 48px); transition: 0.14s; }")
+            a("@media only screen and (min-height:250px) { #content { top: 14px } }")
+            a("@media only screen and (min-height:350px) { #content { top: 39px } }")
+            a("@media only screen and (min-height:450px) { #content { top: 87px } }")
+            a("@media only screen and (min-height:650px) { #content { top: 147px } }")
+            a("@media only screen and (min-height:850px) { #content { top: 207px } }")
         } else {
             a("#content { top: 18px; transition: opacity .14s; } .search_part { display: none; }")
         }
