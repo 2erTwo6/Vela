@@ -1,6 +1,6 @@
 # Vela
 
-轻量 Android 浏览器，使用 Kotlin 与系统 WebView 构建，单模块工程，无第三方运行时依赖。
+轻量 Android 浏览器，使用 Kotlin 与系统 WebView 构建，单模块工程，仅使用 ZXing Core 做二维码编解码。
 
 ## 功能
 
@@ -13,6 +13,7 @@
 - 主页样式定制：Logo、搜索框、背景、收藏与自定义 CSS
 - 夜间模式、隐私开关、安全设置、启动页与返回手势适配
 - 语音朗读、视频手势、键盘快捷键与快捷菜单定制
+- 二维码扫描（相机 / 相册 / 长按图片识别）与链接二维码生成
 
 ## 环境要求
 
@@ -87,7 +88,27 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 │       ├── AndroidManifest.xml
 │       ├── assets/                主页 CSS、Logo、条款与过滤规则
 │       ├── java/com/vela/browser/
-│       │   ├── MainActivity.kt    浏览器主界面、菜单、标签与浮层
+│       │   ├── MainActivity.kt    浏览器主界面与生命周期协调
+│       │   ├── tabs/
+│       │   │   ├── BrowserTab.kt  WebView 标签与页面回调
+│       │   │   ├── TabManager.kt  标签集合、选择与关闭
+│       │   │   └── TabSessionStore.kt 标签会话持久化
+│       │   ├── privacy/
+│       │   │   ├── PrivacyPolicy.kt 权限、站点信息与数据清理
+│       │   │   └── IncognitoManager.kt 隐身模式切换
+│       │   ├── navigation/
+│       │   │   ├── UrlResolver.kt 地址解析与内部协议路由
+│       │   │   └── SuggestionController.kt 地址栏输入与搜索建议
+│       │   ├── download/
+│       │   │   └── DownloadController.kt 下载与网页保存
+│       │   ├── qr/
+│       │   │   ├── QrCode.kt      二维码编解码
+│       │   │   ├── QrScanActivity.kt 扫码界面
+│       │   │   └── QrController.kt 扫码与二维码弹窗流程
+│       │   ├── ui/
+│       │   │   ├── BottomBar.kt   底栏与手势标签预览
+│       │   │   ├── BrowserMenu.kt 主菜单、工具箱与长按菜单
+│       │   │   └── TabSwitcher.kt 标签切换器与标签操作
 │       │   ├── HomeView.kt        主页 WebView
 │       │   ├── HomePage.kt        主页 HTML/CSS 生成
 │       │   ├── UiCore.kt          通用 UI 组件、弹层、工具栏与动画
@@ -100,10 +121,9 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 │       │   ├── HomeStyleActivity.kt / HomeStyleCss.kt / HomeStyleStore.kt
 │       │   ├── GestureSettingsUi.kt / GestureSettingsStore.kt
 │       │   ├── VideoGestures.kt / WebSwipeGesture.kt
-│       │   ├── BottomBarGestures.kt / TabsPanel.kt / UrlInputOverlay.kt
 │       │   ├── KeyboardShortcuts.kt / Motion.kt
 │       │   ├── MenuCustomize.kt / MenuConfigStore.kt
-│       │   ├── Tabs.kt / Theme.kt / WelcomeActivity.kt
+│       │   ├── Theme.kt / WelcomeActivity.kt
 │       │   ├── Tts.kt / Userscripts.kt
 │       │   └── data/              Prefs、Library、AdBlocker、DownloadStore 等
 │       └── res/                   drawable、anim、mipmap、values
@@ -112,7 +132,7 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 └── README.md
 ```
 
-当前包含 47 个 Kotlin 文件、约 1.8 万行 Kotlin 代码、156 个 drawable 与 6 个动画资源。
+当前包含 59 个 Kotlin 文件、约 2.0 万行 Kotlin 代码、155 个 drawable 与 6 个动画资源。
 
 ## 说明
 

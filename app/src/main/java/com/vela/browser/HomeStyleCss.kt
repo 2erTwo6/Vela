@@ -104,6 +104,7 @@ object HomeStyleCss {
         a(".box a { width: 100%; height: 100%; position: absolute; left: 0; top: 0; }")
         a(".overlay { position: absolute; left: 0; top: 0; border-radius: ${favR}px; width: ${favW}px; height: ${favH}px; }")
         a(".title { border-radius: ${favR}px; color: $titleColor; width: ${favW}px; line-height: ${favH}px; height: ${favH}px; font-size: 15px; }")
+        a(".box img.title { display:block; object-fit:contain; }")
         a(".url { color: $text; margin: 2px 0 0; width: ${favW}px; height: 20px; line-height: 20px; white-space: normal; word-wrap: break-word; overflow: hidden; text-overflow: clip; ms-text-overflow: clip; font-size: 10px; }")
 
         // Grid breakpoints: floor(540 / (favWidth + 18)) buckets.  The extra column offset is

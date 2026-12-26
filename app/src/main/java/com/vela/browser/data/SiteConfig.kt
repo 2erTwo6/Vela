@@ -2,7 +2,7 @@ package com.vela.browser.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.vela.browser.UaPresets
+import com.vela.browser.tabs.UaPresets
 import org.json.JSONObject
 
 data class SiteConfig(

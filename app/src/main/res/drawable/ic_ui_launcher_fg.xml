@@ -1,11 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="216"
-    android:viewportHeight="216">
-    <path android:fillColor="#2457D6" android:pathData="M108,34A74,74 0,1 0,108 182A74,74 0,1 0,108 34Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M104,62L104,128L64,128Z"/>
-    <path android:fillColor="#FFBFD4FF" android:pathData="M115,76L151,128L115,128Z"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M60,139L156,139L145,157L71,157Z"/>
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+    <group
+        android:pivotX="512" android:pivotY="512"
+        android:scaleX="0.77" android:scaleY="0.77">
+        <path android:pathData="M170,346 Q152,315 191,321 L335,344 C391,353 416,373 442,419 L552,611 L421,769 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="264" android:startY="321"
+                    android:endX="491" android:endY="687"
+                    android:startColor="#8272FF" android:endColor="#2922AE"/>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M421,769 L362,669 C452,457 628,285 841,207 Q877,194 856,229 L571,760 C538,823 458,832 421,769 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="765" android:startY="236"
+                    android:endX="440" android:endY="791"
+                    android:startColor="#14E0CB" android:endColor="#1270FE"/>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M421,769 L362,669 Q570,472 856,229 L571,760 C538,823 458,832 421,769 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="768" android:startY="310"
+                    android:endX="475" android:endY="834"
+                    android:startColor="#12B9FF" android:endColor="#3041EA"/>
+            </aapt:attr>
+        </path>
+    </group>
 </vector>

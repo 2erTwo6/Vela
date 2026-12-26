@@ -1,4 +1,4 @@
-package com.vela.browser
+package com.vela.browser.ui
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -9,6 +9,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -17,13 +18,16 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.animation.PathInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.vela.browser.*
 import com.vela.browser.data.UrlTools
+import com.vela.browser.tabs.BrowserTab
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -37,6 +41,8 @@ internal object AppInterpolators {
     val Standard: TimeInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     /** Android's FastOutSlowInInterpolator — TransitionManager's default ChangeBounds curve. */
     val FastOutSlowIn: TimeInterpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
+    /** Symmetric sine-like ease-in-out for soft, unhurried page settles. */
+    val GentleSettle: TimeInterpolator = PathInterpolator(0.37f, 0f, 0.63f, 1f)
      
     val AccelerateDecelerate: TimeInterpolator = android.view.animation.AccelerateDecelerateInterpolator()
     val OverScroller: TimeInterpolator = TimeInterpolator { t ->
@@ -542,5 +548,218 @@ class AppTabPreviewPill(
         hideAnimator = null
         h?.cancel()
         (container.parent as? android.view.ViewGroup)?.removeView(container)
+    }
+}
+
+/**
+ * Builds the five-button browser bottom bar and coordinates horizontal tab-switch drags
+ * with the floating tab preview pill.
+ */
+class BottomBar(private val activity: MainActivity, private val pal: Palette) {
+
+    val view: AppBottomBar
+    val backIcon: ImageView
+    val forwardIcon: ImageView
+    val homeIcon: ImageView
+    val tabsButton: FrameLayout
+    val tabsIcon: ImageView
+    val menuIcon: ImageView
+    val tabCountBadge: TextView
+
+    private var tabPreview: AppTabPreviewPill? = null
+    private var tabDragActive = false
+    private var tabDragX = 0f
+    private var tabDragDirection = 0
+    private var barSpringAnimator: ObjectAnimator? = null
+    private var tabBounceAnimator: ObjectAnimator? = null
+
+    init {
+        view = AppBottomBar(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(pal.bar)
+        }
+        val back = barButton(R.drawable.ic_ui_back, "网页后退") {
+            activity.current?.let { it.updateNavigation(); if (it.canGoBack) it.goBack() }
+        }
+        backIcon = back.getChildAt(0) as ImageView
+        val forward = barButton(R.drawable.ic_ui_forward, "网页前进") {
+            activity.current?.let { it.updateNavigation(); if (it.canGoForward) it.goForward() }
+        }
+        forwardIcon = forward.getChildAt(0) as ImageView
+        val home = barButton(R.drawable.ic_ui_home, "主页") { activity.tabManager.goHome() }
+        homeIcon = home.getChildAt(0) as ImageView
+
+        val tabBtn = FrameLayout(activity).apply {
+            isClickable = true; isFocusable = true
+            foreground = activity.ripple(true)
+            contentDescription = "标签页"
+            setOnClickListener {
+                if (activity.tabSwitcher.isShowing) activity.tabSwitcher.dismiss() else activity.tabSwitcher.show()
+            }
+        }
+        tabsIcon = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_ui_tabs)
+            setColorFilter(pal.icon)
+            setPadding(activity.dp(13), activity.dp(13), activity.dp(13), activity.dp(13))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        tabBtn.addView(tabsIcon, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        tabCountBadge = TextView(activity).apply {
+            text = "1"
+            textSize = 11f
+            setTextColor(pal.icon)
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, activity.dp(1), 0, activity.dp(1))
+        }
+        tabBtn.addView(tabCountBadge, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        tabsButton = tabBtn
+
+        val menu = barButton(R.drawable.ic_ui_menu, "菜单") { activity.browserMenu.showMainMenu() }
+        menuIcon = menu.getChildAt(0) as ImageView
+
+        for (v in listOf(back, forward, home, tabBtn, menu)) {
+            view.addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        }
+        view.dragListener = object : AppBottomBar.DragListener {
+            override fun canStartSwipe(): Boolean = activity.tabs.size > 1
+            override fun onDragStart() = beginDrag()
+            override fun onDragMove(rawDx: Float) = updateDrag(rawDx)
+            override fun onDragRelease(rawDx: Float, canceled: Boolean) = finishDrag(canceled)
+        }
+    }
+
+    private fun barButton(iconRes: Int, desc: String, onClick: () -> Unit): FrameLayout {
+        val p = activity.palette()
+        val box = FrameLayout(activity).apply {
+            isClickable = true; isFocusable = true
+            foreground = activity.ripple(true)
+            contentDescription = desc
+            setOnClickListener { activity.privacyPolicy.dismissSiteInfo(); onClick() }
+        }
+        box.addView(ImageView(activity).apply {
+            setImageResource(iconRes)
+            setColorFilter(p.icon)
+            setPadding(activity.dp(13), activity.dp(13), activity.dp(13), activity.dp(13))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return box
+    }
+
+    private fun beginDrag() {
+        if (activity.tabs.size < 2) return
+        tabDragActive = true
+        tabDragX = 0f
+        tabDragDirection = 0
+        barSpringAnimator?.cancel()
+        barSpringAnimator = null
+        view.translationX = 0f
+        tabPreview?.beginSwipe()
+    }
+
+    private fun updateDrag(rawDx: Float) {
+        if (!tabDragActive || activity.tabs.size < 2) return
+        val maxDrag = activity.dp(84).toFloat()
+        val tabs = activity.tabs
+        val currentIndex = tabs.indexOf(activity.current).let { if (it < 0) 0 else it }
+        val edgeBlocked = (rawDx > 0f && currentIndex == 0) ||
+            (rawDx < 0f && currentIndex == tabs.lastIndex)
+        val effective = rawDx / if (edgeBlocked) 1.6f else 1f
+        val x = effective.coerceIn(-maxDrag, maxDrag)
+        tabDragX = x
+        view.translationX = x
+        val f = x / maxDrag / 0.8f
+        val direction = when {
+            x > 0f -> -1
+            x < 0f -> 1
+            else -> 0
+        }
+        tabDragDirection = direction
+        val thresholdReached = kotlin.math.abs(f) >= 0.2f
+        val pill = tabPreview ?: if (thresholdReached) {
+            AppTabPreviewPill(activity, activity.root, activity.palette()).also { tabPreview = it }
+        } else null
+        if (pill != null && (thresholdReached || pill.isActive)) {
+            pill.dragUpdate(currentIndex, direction, f, tabs)
+        }
+    }
+
+    private fun finishDrag(canceled: Boolean) {
+        if (!tabDragActive) {
+            view.translationX = 0f
+            return
+        }
+        tabDragActive = false
+        val maxDrag = activity.dp(84).toFloat()
+        val f = tabDragX / maxDrag / 0.8f
+        val direction = tabDragDirection
+        val tabs = activity.tabs
+        val currentIndex = tabs.indexOf(activity.current).let { if (it < 0) 0 else it }
+        val pill = tabPreview
+        springBack(tabDragX)
+        tabDragX = 0f
+        tabDragDirection = 0
+        if (pill == null || !pill.isActive) return
+        val shouldSwitch = !canceled && kotlin.math.abs(f) > 1.0f &&
+            direction != 0 && tabs.size > 1
+        if (shouldSwitch) {
+            val target = ((currentIndex + direction) % tabs.size + tabs.size) % tabs.size
+            activity.tabManager.selectTab(tabs[target])
+            val now = tabs.indexOf(activity.current).let { if (it < 0) 0 else it }
+            pill.settle(now, tabs, committed = true)
+        } else {
+            pill.settle(currentIndex, tabs, committed = false)
+        }
+    }
+
+    private fun springBack(from: Float) {
+        barSpringAnimator?.cancel()
+        if (kotlin.math.abs(from) < 0.5f) {
+            view.translationX = 0f
+            barSpringAnimator = null
+            return
+        }
+        val anim = ObjectAnimator.ofFloat(view, View.TRANSLATION_X, from, 0f)
+        anim.duration = 250L
+        anim.interpolator = AppInterpolators.OverScroller
+        anim.start()
+        barSpringAnimator = anim
+    }
+
+    fun bounce() {
+        if (tabsButton.height <= 0) return
+        tabBounceAnimator?.cancel()
+        val anim = ObjectAnimator.ofFloat(
+            tabsButton, View.TRANSLATION_Y, 0f, -tabsButton.height * 0.3f, 0f
+        )
+        anim.duration = 280L
+        anim.interpolator = AppInterpolators.Emphasized
+        anim.start()
+        tabBounceAnimator = anim
+    }
+
+    fun updateBadge(count: Int) {
+        val p = activity.palette()
+        tabCountBadge.setTextColor(p.icon)
+        tabCountBadge.text = if (count > 99) ":)" else count.toString()
+        tabCountBadge.visibility = if (count == 0) View.GONE else View.VISIBLE
+    }
+
+    fun updateChromeIcons(p: Palette, tabCount: Int) {
+        backIcon.alpha = 1f
+        forwardIcon.alpha = 1f
+        homeIcon.setColorFilter(p.icon)
+        tabsIcon.setColorFilter(p.icon)
+        tabCountBadge.setTextColor(p.icon)
+        tabCountBadge.text = if (tabCount > 99) ":)" else tabCount.toString()
+        tabCountBadge.visibility = if (tabCount == 0) View.GONE else View.VISIBLE
+    }
+
+    fun cancelAnimations() {
+        tabPreview?.removeNow()
+        tabPreview = null
+        barSpringAnimator?.cancel()
+        tabBounceAnimator?.cancel()
     }
 }

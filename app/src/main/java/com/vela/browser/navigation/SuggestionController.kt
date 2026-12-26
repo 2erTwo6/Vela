@@ -1,4 +1,4 @@
-package com.vela.browser
+package com.vela.browser.navigation
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -8,6 +8,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
@@ -28,6 +30,12 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.vela.browser.*
+import com.vela.browser.data.SearchEngine
+import com.vela.browser.data.SearchEngines
+import com.vela.browser.data.Suggestions
+import com.vela.browser.data.UrlTools
+import com.vela.browser.ui.AppInterpolators
 
 enum class UrlSuggestionKind { SEARCH, HISTORY, BOOKMARK, FAVORITE }
 
@@ -547,6 +555,7 @@ class UrlInputOverlay(
         val icon = ImageView(context).apply {
             setImageResource(suggestionIcon(item.kind))
             setColorFilter(iconColor)
+            if (item.kind != UrlSuggestionKind.SEARCH) SiteIcons.bind(this, item.submitValue)
             setPadding(context.dp(13), context.dp(13), context.dp(13), context.dp(13))
             scaleType = ImageView.ScaleType.FIT_CENTER
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -609,5 +618,162 @@ class UrlInputOverlay(
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(cap, MeasureSpec.AT_MOST))
             }
         }
+    }
+}
+
+/**
+ * Owns the address-bar overlay, its editing state and local/remote suggestion pipeline.
+ */
+class SuggestionController(private val activity: MainActivity) {
+
+    private lateinit var urlOverlay: UrlInputOverlay
+    var editing: Boolean = false
+        private set
+    private var inputEngine: SearchEngine? = null
+
+    private val ui = Handler(Looper.getMainLooper())
+    private var suggestSeq = 0
+    private var lastSuggestText = ""
+    private var suggestRunnable: Runnable? = null
+
+    fun buildOverlay(contentParent: ViewGroup) {
+        urlOverlay = UrlInputOverlay(activity, object : UrlInputOverlay.Listener {
+            override fun onUrlInputTextChanged(text: String) {
+                if (editing) scheduleAddressSuggestions(text)
+            }
+
+            override fun onUrlInputSubmit(text: String) {
+                onOverlaySubmit(text)
+            }
+
+            override fun onUrlInputDismiss() {
+                endEditing()
+            }
+
+            override fun onUrlInputEngineRequested() {
+                chooseInputEngine()
+            }
+        })
+        contentParent.addView(urlOverlay, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        urlOverlay.requestApplyInsets()
+    }
+
+    fun startEditing() {
+        val tab = activity.current ?: return
+        if (tab.isHome) openUrlInput("", selectAll = false)
+        else openUrlInput(tab.url, selectAll = true)
+    }
+
+    fun openUrlInput(initialText: String, selectAll: Boolean) {
+        if (!::urlOverlay.isInitialized) return
+        if (editing) return
+        activity.privacyPolicy.dismissSiteInfo()
+        editing = true
+        inputEngine = null
+        urlOverlay.setActiveEngine(null)
+        urlOverlay.show(initialText, selectAll)
+    }
+
+    private fun onOverlaySubmit(text: String) {
+        val query = text.trim()
+        if (query.isEmpty()) return
+        val engine = inputEngine
+        endEditing()
+        activity.navigation.openInput(query, engine)
+    }
+
+    private fun chooseInputEngine() {
+        val currentEngine = inputEngine ?: activity.navigation.currentSearchEngine()
+        val engines = SearchEngines.ALL
+        val checked = engines.indexOfFirst { it.id == currentEngine.id }.coerceAtLeast(0)
+        activity.pickSheet("搜索引擎", engines.map { it.name to null }, current = checked) { which ->
+            val picked = engines.getOrNull(which) ?: return@pickSheet
+            inputEngine = picked
+            urlOverlay.setActiveEngine(picked.name)
+            scheduleAddressSuggestions(urlOverlay.currentText())
+        }
+    }
+
+    fun cancelEditingState() {
+        editing = false
+        inputEngine = null
+        suggestRunnable?.let { ui.removeCallbacks(it) }
+        suggestRunnable = null
+        suggestSeq++
+        if (::urlOverlay.isInitialized) urlOverlay.hideOverlay()
+        activity.hideKeyboard()
+    }
+
+    fun endEditing() {
+        cancelEditingState()
+        activity.updateChrome()
+    }
+
+    private fun scheduleAddressSuggestions(text: String) {
+        suggestRunnable?.let { ui.removeCallbacks(it) }
+        val st = text.trim()
+        suggestSeq++
+        val local = initialAddressSuggestions(st)
+        urlOverlay.setSuggestions(local)
+        if (!activity.prefs.searchSuggestions || st.isEmpty() || st.contains(' ') || UrlTools.looksLikeUrl(st)) return
+        val engine = inputEngine ?: activity.navigation.currentSearchEngine()
+        if (engine.suggestUrl.isBlank()) return
+        val mySeq = suggestSeq
+        lastSuggestText = st
+        val run = Runnable {
+            Suggestions.fetch(engine, st, mySeq) { seq, list ->
+                if (!editing || seq != suggestSeq || lastSuggestText != st) return@fetch
+                if (list.isEmpty()) return@fetch
+                val items = local + list.map {
+                    UrlSuggestion(title = it, subtitle = null, submitValue = it, fillValue = it, kind = UrlSuggestionKind.SEARCH)
+                }
+                urlOverlay.setSuggestions(items.distinctBy { it.title + "|" + it.submitValue + "|" + it.kind })
+            }
+        }
+        suggestRunnable = run
+        ui.postDelayed(run, 200)
+    }
+
+    private fun initialAddressSuggestions(text: String): List<UrlSuggestion> {
+        val out = mutableListOf<UrlSuggestion>()
+        val q = text.trim().lowercase()
+        if (q.isEmpty()) {
+            // The empty-address-bar panel has no recent-search/favorite rows pre-populated.
+            return out
+        } else {
+            if (!activity.prefs.incognito && activity.current?.incognito != true) {
+                for (h in activity.prefs.searchHistory) {
+                    if (h.lowercase().contains(q)) {
+                        out.add(UrlSuggestion(title = h, subtitle = null, submitValue = h, fillValue = h, kind = UrlSuggestionKind.HISTORY))
+                    }
+                }
+            }
+            for (b in activity.library.bookmarks) {
+                if (b.title.lowercase().contains(q) || b.url.lowercase().contains(q)) {
+                    val title = b.title.ifBlank { UrlTools.displayName("", b.url) }.ifBlank { b.url }
+                    out.add(UrlSuggestion(title = title, subtitle = b.url, submitValue = b.url, fillValue = title, kind = UrlSuggestionKind.BOOKMARK))
+                }
+                if (out.size >= 8) break
+            }
+            if (out.size < 8) {
+                for (f in activity.library.favorites()) {
+                    if (f.title.lowercase().contains(q) || f.url.lowercase().contains(q)) {
+                        val title = f.title.ifBlank { UrlTools.displayName("", f.url) }.ifBlank { f.url }
+                        if (out.none { it.kind == UrlSuggestionKind.BOOKMARK && it.submitValue == f.url }) {
+                            out.add(UrlSuggestion(title = title, subtitle = f.url, submitValue = f.url, fillValue = title, kind = UrlSuggestionKind.FAVORITE))
+                        }
+                    }
+                    if (out.size >= 8) break
+                }
+            }
+        }
+        return out.take(8)
+    }
+
+    fun cancelPending() {
+        suggestRunnable?.let { ui.removeCallbacks(it) }
+        suggestRunnable = null
     }
 }

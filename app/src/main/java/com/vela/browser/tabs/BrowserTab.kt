@@ -1,4 +1,4 @@
-package com.vela.browser
+package com.vela.browser.tabs
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -30,6 +30,7 @@ import android.webkit.WebViewDatabase
 import android.webkit.JsResult
 import android.webkit.SslErrorHandler as AndroidSslErrorHandler
 import android.net.http.SslError
+import com.vela.browser.*
 import com.vela.browser.data.AdBlocker
 import com.vela.browser.data.DownloadStore
 import com.vela.browser.data.Library
@@ -142,6 +143,10 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
     val webView: BrowserWebView = BrowserWebView(activity)
     var title: String = ""
     @Volatile var url: String = ""
+        set(value) {
+            if (favicon != null && SiteIcons.origin(field) != SiteIcons.origin(value)) favicon = null
+            field = value
+        }
     var favicon: Bitmap? = null
     var progress: Int = 100
     var loading: Boolean = false
@@ -729,7 +734,12 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         }
 
         override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
-            if (icon != null) { favicon = icon; host.onTabUpdated(this@BrowserTab) }
+            if (destroyed || isHome || isErrorPage || readerMode || internalPage || icon == null) return
+            val page = view?.url ?: return
+            if (SiteIcons.origin(page) != SiteIcons.origin(url)) return
+            favicon = icon
+            if (!incognito) SiteIcons.save(activity, page, icon)
+            host.onTabUpdated(this@BrowserTab)
         }
 
         override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {

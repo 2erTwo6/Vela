@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+
+    <linearGradient id="cobalt_bg" x1="140" y1="40" x2="900" y2="990" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1953F2"/><stop offset="1" stop-color="#2B69FF"/>
+    </linearGradient>
+    <clipPath id="sqcut"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#sqcut)">
+
+    <rect width="1024" height="1024" fill="url(#cobalt_bg)"/>
+
+    <g transform="translate(512 512) scale(0.90) translate(-512 -512)">
+      <path d="M512 760 C438 618 368 470 308 270 C262 428 252 592 512 760 Z" fill="#FFFFFF"/>
+      <path d="M512 760 C580 624 640 484 692 310 C750 454 768 606 512 760 Z" fill="#EAF1FF"/>
+    </g>
+  </g>
+</svg>

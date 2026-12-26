@@ -91,16 +91,22 @@ object VelaHomePage {
 
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
 
-    private fun favoriteHtml(bm: Bookmark, style: HomeStyleSnapshot): String {
+    private fun favoriteHtml(context: Context, bm: Bookmark, style: HomeStyleSnapshot): String {
         val title = bm.title.ifBlank { UrlTools.displayName("", bm.url) }.ifBlank { bm.url }
         val url = bm.url
         val codePoint = title.codePointAt(0)
         val first = esc(String(Character.toChars(codePoint)))
+        val image = if (style.favIconDisabled) null else SiteIcons.homeImage(context, url)
         val color = iconColor(url)
         val label = esc(title)
                 
         val background = if (style.favColorDisabled) "" else " style=\"background:$color;\""
-        return "<div class=\"box\"><p class=\"title\" aria-hidden=\"true\"$background>$first</p>" +
+        val tile = if (image == null) {
+            """<p class="title" aria-hidden="true"$background>$first</p>"""
+        } else {
+            """<img class="title" alt="$first" src="${esc(image)}">"""
+        }
+        return """<div class="box">$tile""" +
             "<div class=\"overlay\"></div><p class=\"url\" aria-hidden=\"true\">$label</p>" +
             "<a href=\"${esc(url)}\" title=\"$label\"></a></div>"
     }
@@ -135,7 +141,7 @@ object VelaHomePage {
         val favorites = library.favorites()
         if (favorites.isNotEmpty()) {
             sb.append("<div id=\"bookmark_part\"><div id=\"box_container\">")
-            for (b in favorites) sb.append(favoriteHtml(b, style))
+            for (b in favorites) sb.append(favoriteHtml(context, b, style))
             sb.append("</div></div>")
         }
         sb.append("<script type=\"text/javascript\">")

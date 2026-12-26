@@ -302,6 +302,7 @@ fun Context.bookmarkRow(
                 
         setImageResource(R.drawable.ic_ui_menu_bookmark)
         setColorFilter(pal.icon)
+        SiteIcons.bind(this, bookmark.url)
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(16) })
@@ -408,6 +409,7 @@ fun Context.historyRow(
     row.addView(ImageView(this).apply {
         setImageResource(R.drawable.ic_globe)
         setColorFilter(pal.icon)
+        SiteIcons.bind(this, entry.url)
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(16) })

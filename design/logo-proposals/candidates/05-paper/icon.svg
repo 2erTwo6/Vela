@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+
+    <linearGradient id="paper_bg" x1="150" y1="60" x2="880" y2="980" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F9F6EF"/><stop offset="1" stop-color="#EEE8DD"/>
+    </linearGradient>
+    <clipPath id="sqcut"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#sqcut)">
+
+    <rect width="1024" height="1024" fill="url(#paper_bg)"/>
+    <!-- one tone-on-tone paper disc; background layer, flat fill -->
+    <circle cx="512" cy="512" r="258" fill="#EAE4D8"/>
+
+    <g transform="translate(512 512) scale(0.90) translate(-512 -512)">
+      <path d="M322 226 L246 598 L510 784 L478 552 Z" fill="#12213A"/>
+      <path d="M706 286 L778 592 L510 784 L548 548 Z" fill="#12213A"/>
+      <path d="M706 286 L548 548 L608 602 Z" fill="#2C405C"/>
+    </g>
+  </g>
+</svg>

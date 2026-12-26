@@ -93,7 +93,7 @@ object AppMenuCatalog {
         AppContextMenuItem(31, "分享", R.drawable.ic_ui_menu_share, CTX_TARGET_LINK)
     )
 
-    val SUPPORTED_CTX_IDS: Set<Int> = setOf(0, 1, 2, 3, 6, 7, 22, 31, 33, 38, 39)
+    val SUPPORTED_CTX_IDS: Set<Int> = setOf(0, 1, 2, 3, 6, 7, 22, 31, 33, 34, 38, 39)
 
     val DEFAULT_HIDDEN_CTX: IntArray = intArrayOf(6, 29, 39)
 }

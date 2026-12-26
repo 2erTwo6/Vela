@@ -1,4 +1,4 @@
-package com.vela.browser
+package com.vela.browser.ui
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
@@ -22,7 +22,9 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.OverScroller
 import android.widget.TextView
+import com.vela.browser.*
 import com.vela.browser.data.UrlTools
+import com.vela.browser.tabs.BrowserTab
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
@@ -762,5 +764,125 @@ class AppTabsPanel(
         const val DOWN_ICON = 1
         const val DOWN_ROW = 2
         const val DOWN_CLOSE = 3
+    }
+}
+
+/**
+ * Shows/dismisses the tab switcher overlay and owns the per-tab action sheet.
+ */
+class TabSwitcher(private val activity: MainActivity) {
+
+    private var tabsOverlay: View? = null
+    private var tabsPanel: View? = null
+    private var tabsPanelController: AppTabsPanel? = null
+    private var tabsPanelAtTop = false
+
+    val isShowing: Boolean get() = tabsOverlay != null
+
+    fun show() {
+        activity.privacyPolicy.dismissSiteInfo(immediate = true)
+        if (activity.suggestions.editing) activity.suggestions.endEditing()
+        if (activity.tabs.isEmpty()) return
+        dismiss(immediate = true)
+        val pal = activity.palette()
+
+        // The tab sheet is anchored to the opposite side from the toolbar.
+        val topAnchored = !activity.prefs.toolbarBottom
+        val browserHeight = if (activity.contentHost.height > 0) activity.contentHost.height
+        else activity.resources.displayMetrics.heightPixels - activity.dp(48) - activity.dp(96)
+        // The panel itself is the content host minus 16dp (the old d.java max_height).
+        val maxListHeight = (browserHeight - activity.dp(16) - activity.dp(48) - activity.dp(16)).coerceAtLeast(activity.dp(48))
+
+        val controller = AppTabsPanel(
+            activity = activity,
+            pal = pal,
+            topAnchored = topAnchored,
+            maxListHeight = maxListHeight,
+            tabs = activity.tabs,
+            currentTab = { activity.current },
+            onSelect = { tab -> dismiss(); activity.tabManager.selectTab(tab) },
+            onIconClick = { tab -> dismiss(); showTabActions(tab) },
+            onShowActions = { tab -> showTabActions(tab) },
+            onClose = { tab -> activity.tabManager.closeTab(tab) },
+            onNewTab = { dismiss(); activity.tabManager.newTab(null, select = true) },
+            onOrderChanged = { order -> activity.tabManager.reorderTabs(order) }
+        )
+        controller.setDismissRequested { dismiss() }
+        val overlay = controller.overlay
+        val panel = controller.panel
+        activity.contentHost.addView(overlay, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        tabsOverlay = overlay
+        tabsPanel = panel
+        tabsPanelController = controller
+        tabsPanelAtTop = topAnchored
+
+        val from = if (topAnchored) -120f else 120f
+        panel.alpha = 0f
+        panel.translationY = from
+        panel.animate().alpha(1f).translationY(0f).setDuration(160L)
+            .setInterpolator(AppInterpolators.LinearOutSlowIn).start()
+        val scrim = controller.scrim
+        scrim.alpha = 0f
+        scrim.animate().alpha(1f).setDuration(160L)
+            .setInterpolator(AppInterpolators.LinearOutSlowIn).start()
+    }
+
+    fun dismiss(immediate: Boolean = false) {
+        val v = tabsOverlay ?: return
+        val controller = tabsPanelController
+        val p = tabsPanel
+        tabsOverlay = null
+        tabsPanel = null
+        tabsPanelController = null
+        v.isClickable = false
+        v.setOnClickListener(null)
+        if (controller != null && (immediate || p == null)) {
+            controller.release()
+        }
+        if (p == null || immediate) {
+            (v.parent as? ViewGroup)?.removeView(v)
+            return
+        }
+        disableViewTreeForOverlayExit(p)
+        val scrim = (v as? ViewGroup)?.getChildAt(0)
+        scrim?.animate()?.cancel()
+        scrim?.animate()?.alpha(0f)?.setDuration(160L)
+            ?.setInterpolator(AppInterpolators.FastOutLinearIn)?.start()
+        p.animate().cancel()
+        val to = if (tabsPanelAtTop) -120f else 120f
+        p.animate().alpha(0f).translationY(to).setDuration(160L)
+            .setInterpolator(AppInterpolators.FastOutLinearIn)
+            .withEndAction {
+                controller?.release()
+                (v.parent as? ViewGroup)?.removeView(v)
+            }
+            .start()
+    }
+
+    private fun disableViewTreeForOverlayExit(view: View) {
+        view.isEnabled = false
+        view.isClickable = false
+        view.isLongClickable = false
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) disableViewTreeForOverlayExit(view.getChildAt(i))
+        }
+    }
+
+    fun showTabActions(tab: BrowserTab) {
+        val s = activity.showSheet(tab.title.ifBlank { "新标签页" })
+        val pal = s.pal
+        fun add(icon: Int, label: String, action: () -> Unit) {
+            s.body.addView(activity.rowView(activity.iconCircle(icon, 36, pal.text, pal.chip, 19), label, null, null, RowOpts(onClick = { s.dismiss(); action() })),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        add(R.drawable.ic_add, "复制标签页") {
+            activity.tabManager.selectTab(tab)
+            activity.tabManager.newTab(if (tab.isHome) null else tab.url)
+        }
+        add(R.drawable.ic_close, "关闭标签页") { activity.tabManager.closeTab(tab) }
+        add(R.drawable.ic_tabs, "关闭其它标签页") { activity.tabManager.closeOtherTabs(tab) }
+        add(R.drawable.ic_delete, "关闭所有标签页") { activity.tabManager.closeAllTabs() }
     }
 }

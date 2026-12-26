@@ -1,6 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 120 120">
-  <circle cx="60" cy="60" r="54" fill="#2457D6"/>
-  <path d="M57 27v49H28L57 27Z" fill="#FFFFFF"/>
-  <path d="M65 37l26 39H65V37Z" fill="#BFD4FF"/>
-  <path d="M25 84h70l-8 13H33l-8-13Z" fill="#FFFFFF"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="264" y1="321" x2="491" y2="687">
+      <stop stop-color="#8272FF"/>
+      <stop offset="1" stop-color="#2922AE"/>
+    </linearGradient>
+    <linearGradient id="flight" gradientUnits="userSpaceOnUse" x1="765" y1="236" x2="440" y2="791">
+      <stop stop-color="#14E0CB"/>
+      <stop offset="1" stop-color="#1270FE"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="768" y1="310" x2="475" y2="834">
+      <stop stop-color="#12B9FF"/>
+      <stop offset="1" stop-color="#3041EA"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" rx="232" fill="#FFFFFF"/>
+  <path fill="url(#wing)" d="M170,346 Q152,315 191,321 L335,344 C391,353 416,373 442,419 L552,611 L421,769 Z"/>
+  <path fill="url(#flight)" d="M421,769 L362,669 C452,457 628,285 841,207 Q877,194 856,229 L571,760 C538,823 458,832 421,769 Z"/>
+  <path fill="url(#fold)" d="M421,769 L362,669 Q570,472 856,229 L571,760 C538,823 458,832 421,769 Z"/>
 </svg>

@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.ViewConfiguration
+import com.vela.browser.tabs.BrowserWebView
 import kotlin.math.abs
 import kotlin.math.max
 

@@ -10,6 +10,7 @@ import android.os.Build
 import android.util.DisplayMetrics
 import android.view.View
 import android.view.ViewGroup
+import com.vela.browser.ui.AppInterpolators
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -108,4 +109,3 @@ internal fun cancelViewHeightAnimation(view: View) {
         view.setTag(R.id.ui_height_animator_tag, null)
     }
 }
-

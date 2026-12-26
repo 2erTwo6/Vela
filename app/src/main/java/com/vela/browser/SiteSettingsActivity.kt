@@ -19,6 +19,7 @@ import com.vela.browser.data.SiteConfig
 import com.vela.browser.data.SiteConfigStore
 import com.vela.browser.data.permLabel
 import com.vela.browser.data.uaLabel
+import com.vela.browser.tabs.UaPresets
 
 class SiteSettingsActivity : Activity() {
     private lateinit var prefs: Prefs

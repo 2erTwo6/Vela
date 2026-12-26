@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tc=$PWD/.toolchain
+if [[ -d "$tc/android-sdk" ]]; then
+    export ANDROID_HOME="$tc/android-sdk" ANDROID_USER_HOME="$tc/android-home"
+    export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/37.0.0:$PATH"
+fi
+
+device() {
+    timeout --kill-after=2s "${VELA_ADB_TIMEOUT:-30}s" adb shell -T sh -s
+}
+
+case ${1:-help} in
+    compile|apk|check)
+        if [[ -x "$tc/jdk/bin/java" ]]; then
+            export JAVA_HOME="$tc/jdk" HOME="$tc/home" GRADLE_USER_HOME="$tc/gradle-home"
+            export XDG_DATA_HOME="$tc/xdg/data" XDG_CONFIG_HOME="$tc/xdg/config" XDG_CACHE_HOME="$tc/xdg/cache"
+            mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+            export PATH="$JAVA_HOME/bin:$PATH"
+        fi
+        case $1 in
+            compile) tasks=(:app:compileReleaseKotlin) ;;
+            apk) tasks=(:app:assembleRelease) ;;
+            check) tasks=(:app:assembleRelease :app:lintRelease) ;;
+        esac
+        shift
+        exec ./gradlew --offline --console=plain --configuration-cache "${tasks[@]}" "$@"
+        ;;
+    shell)
+        # Poll on the device, without starting another adb client each time.
+        {
+            cat <<'ANDROID'
+set -e
+wait_until() {
+    local attempts=0
+    until "$@"; do
+        attempts=$((attempts + 1))
+        if [ "$attempts" -ge 25 ]; then
+            echo "Condition unmet after 25 attempts: $1" >&2
+            return 1
+        fi
+        sleep 0.2
+    done
+}
+ANDROID
+            cat
+            echo
+        } | device
+        ;;
+    status)
+        device <<'ANDROID'
+echo "SDK $(getprop ro.build.version.sdk)"
+echo "Vela PID $(pidof com.vela.browser || echo inactive)"
+pm path com.vela.browser
+ANDROID
+        ;;
+    ui)
+        device <<'ANDROID'
+set -e
+file=$(mktemp /data/local/tmp/vela-ui.XXXXXX)
+trap 'rm -f "$file"' EXIT
+uiautomator dump --compressed "$file" >&2
+test -s "$file"
+cat "$file"
+ANDROID
+        ;;
+    help|-h|--help)
+        echo 'tools/vela compile | apk | check | status | shell < script.sh | ui'
+        ;;
+    *) echo "Unknown command: $1" >&2; exit 2 ;;
+esac

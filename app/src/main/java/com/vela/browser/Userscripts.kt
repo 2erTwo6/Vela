@@ -8,6 +8,7 @@ import com.vela.browser.data.Prefs
 import com.vela.browser.data.ScriptEntry
 import com.vela.browser.data.ScriptStore
 import com.vela.browser.data.UserscriptParser
+import com.vela.browser.tabs.BrowserTab
 import java.util.concurrent.ConcurrentHashMap
 
 /** Injects matching userscripts into tabs, including a GM_* API shim. */

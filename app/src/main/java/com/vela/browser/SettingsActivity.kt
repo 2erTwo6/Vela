@@ -28,6 +28,8 @@ import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import com.vela.browser.data.AdBlocker
+import com.vela.browser.tabs.UaPresets
+import com.vela.browser.ui.AppInterpolators
 import com.vela.browser.data.Bookmark
 import com.vela.browser.data.DownloadStore
 import com.vela.browser.data.GestureSettingsStore
@@ -1365,6 +1367,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun clearCache() {
+        SiteIcons.clear(this)
         try {
             // A bare WebView keeps the default WebViewClient (returns false from
             // onRenderProcessGone) and would abort the process if the shared Chromium renderer

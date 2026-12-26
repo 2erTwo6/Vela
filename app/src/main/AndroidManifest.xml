@@ -66,6 +66,9 @@
             android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".WelcomeActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"/>
+        <activity android:name=".qr.QrScanActivity" android:exported="false"
+            android:theme="@style/Theme.Vela.Dark"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"/>
         <activity android:name=".SiteConfigActivity" android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden|uiMode"/>
         <activity android:name=".SiteSettingsActivity" android:exported="false"

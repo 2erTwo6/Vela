@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import com.vela.browser.data.GestureSettingsStore
 import com.vela.browser.data.AppVideoGesture
+import com.vela.browser.tabs.BrowserTab
 import org.json.JSONObject
 import java.util.Locale
 import kotlin.math.abs
