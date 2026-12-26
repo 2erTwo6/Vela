@@ -173,8 +173,10 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
         webView.apply {
             settings.apply {
                 javaScriptEnabled = true
-                domStorageEnabled = true
-                databaseEnabled = true
+                // The shared WebView data directory is also used by normal tabs, so
+                // incognito must not read or write the normal-mode DOM storage.
+                domStorageEnabled = !this@BrowserTab.incognito
+                databaseEnabled = !this@BrowserTab.incognito
                 loadsImagesAutomatically = true
                 blockNetworkImage = false
                 javaScriptCanOpenWindowsAutomatically = true

@@ -190,7 +190,10 @@ class MainActivity : Activity(), BrowserHost {
 
         val wasIncognito = prefs.incognito
         prefs.incognito = false
-        if (wasIncognito) clearCookiesAndCache()
+        // The process may have been killed while incognito was active.  Incognito never
+        // accepts cookies (see BrowserTab.applyCookiePolicy), so only transient cache has to
+        // be dropped here; normal-mode cookies and site storage must stay untouched.
+        if (wasIncognito) clearIncognitoCache()
 
         if (prefs.restoreTabs) {
             val snaps = library.loadTabs().filter { UrlTools.isHttp(it.url) }.take(20)
@@ -1563,6 +1566,7 @@ class MainActivity : Activity(), BrowserHost {
     }
 
     private fun addSearchHistory(q: String) {
+        if (prefs.incognito || current?.incognito == true) return
         val text = q.trim(); if (text.isEmpty()) return
         val list = prefs.searchHistory.toMutableList()
         list.remove(text); list.add(0, text)
@@ -1678,9 +1682,11 @@ class MainActivity : Activity(), BrowserHost {
             // panel [0,45][720,135]); no recent-search/favorite rows are pre-populated.
             return out
         } else {
-            for (h in prefs.searchHistory) {
-                if (h.lowercase().contains(q)) {
-                    out.add(UrlSuggestion(title = h, subtitle = null, submitValue = h, fillValue = h, kind = UrlSuggestionKind.HISTORY))
+            if (!prefs.incognito && current?.incognito != true) {
+                for (h in prefs.searchHistory) {
+                    if (h.lowercase().contains(q)) {
+                        out.add(UrlSuggestion(title = h, subtitle = null, submitValue = h, fillValue = h, kind = UrlSuggestionKind.HISTORY))
+                    }
                 }
             }
             for (b in library.bookmarks) {
@@ -2702,21 +2708,24 @@ class MainActivity : Activity(), BrowserHost {
         browserContainer.removeAllViews()
         for (t in old) t.destroy()
         prefs.incognito = true
-        clearCookiesAndCache()
+        // Persist normal-mode cookies before entering incognito.  The shared WebView cookie
+        // jar is kept intact; incognito tabs merely refuse to read or write cookies.
+        try { CookieManager.getInstance().flush() } catch (_: Exception) { }
+        clearIncognitoCache()
         newTab(null, incognito = true, select = true)
         bounceTabsButton()
-        toast("已进入隐身模式，不会保存历史记录")
+        toast("已进入隐身模式，不会保存历史、搜索记录和 Cookies")
     }
 
     private fun exitIncognito() {
         if (!prefs.incognito) return
-        appAlert("退出隐身浏览", "退出后将关闭所有隐身标签页，并清除隐身期间的 Cookies 和缓存。", positive = "退出", negative = "取消", onPositive = {
+        appAlert("退出隐身浏览", "退出后将关闭所有隐身标签页，并清除隐身期间的缓存。", positive = "退出", negative = "取消", onPositive = {
                 val old = tabs.toList()
                 tabs.clear(); current = null
                 browserContainer.removeAllViews()
                 for (t in old) t.destroy()
                 prefs.incognito = false
-                clearCookiesAndCache()
+                clearIncognitoCache()
                 val snaps = library.loadTabs().filter { UrlTools.isHttp(it.url) }
                 if (snaps.isEmpty()) newTab(null, incognito = false, select = true)
                 else {
@@ -2727,19 +2736,22 @@ class MainActivity : Activity(), BrowserHost {
         })
     }
 
-    private fun clearCookiesAndCache() {
+    /**
+     * Drops only the shared HTTP cache.  Cookie jars, WebStorage, form data and HTTP auth
+     * credentials still belong to normal mode and must survive an incognito session.
+     * Incognito tabs neither send nor store cookies, and have DOM storage disabled.
+     */
+    private fun clearIncognitoCache() {
         try {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-        } catch (_: Exception) { }
-        try { WebStorage.getInstance().deleteAllData() } catch (_: Exception) { }
-        try {
-            val wv = current?.webView ?: WebView(this)
+            // A bare WebView keeps the default WebViewClient (which would abort the process
+            // if the shared renderer died), so install a safe client and destroy it at once.
+            val wv = WebView(this).apply {
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean = true
+                }
+            }
             wv.clearCache(true)
-            wv.clearFormData()
-            wv.clearHistory()
-            WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword()
-            CookieManager.getInstance().removeSessionCookies(null)
+            wv.destroy()
         } catch (_: Exception) { }
     }
 
