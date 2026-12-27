@@ -173,19 +173,27 @@ internal class BrowserPage(private val tab: BrowserTab) {
         if (mediaPending.compareAndSet(false, true)) handler.postDelayed(notifyMedia, 120)
     }
 
-    fun scanMedia() {
+    fun restartCapture() {
+        media = MediaSniffer()
+        scanMedia(baseline = true)
+        host.onTabUpdated(tab)
+    }
+
+    fun scanMedia(baseline: Boolean = false) {
         if (!active || isHome || internalPage || isErrorPage || readerMode || !webView.settings.javaScriptEnabled) return
         val current = media
         evaluate(PageScripts.MEDIA_JS) { raw ->
             if (current !== media || raw == null) return@evaluate
             val rows = try { JSONArray(raw) } catch (_: Exception) { return@evaluate }
-            var changed = false
-            for (i in 0 until rows.length()) {
+            val found = mutableListOf<MediaItem>()
+            for (i in 0 until minOf(rows.length(), 400)) {
                 val row = rows.optJSONArray(i) ?: continue
                 val kind = if (row.optBoolean(0)) MediaKind.VIDEO else MediaKind.IMAGE
-                if (current.add(row.optString(1), kind)) changed = true
+                found += MediaItem(row.optString(1).substringBefore('#'), kind,
+                    row.optInt(2), row.optInt(3), row.optInt(4), row.optBoolean(5),
+                    row.optLong(6), row.optInt(7, -1))
             }
-            if (changed) mediaChanged()
+            if (current.merge(found, baseline)) mediaChanged()
         }
     }
 

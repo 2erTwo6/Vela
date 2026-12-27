@@ -9,27 +9,41 @@ object PageScripts {
         (function(){
           const rows = [], seen = new Set();
           let remaining = 240000;
-          function add(video, url) {
-            if (!url || !/^https?:\/\//i.test(url) || url.length > 8192 ||
+          const sizes = new Map();
+          for (const r of performance.getEntriesByType('resource')) {
+            if (r.encodedBodySize && r.initiatorType === 'img') sizes.set(r.name, r.encodedBodySize);
+          }
+          function add(video, url, el, index) {
+            if (rows.length >= 400 || !url || !/^https?:\/\//i.test(url) || url.length > 8192 ||
                 url.length > remaining || seen.has(url)) return;
             remaining -= url.length;
             seen.add(url);
-            rows.push([video, url]);
+            rows.push([video, url, el && (el.videoWidth || el.naturalWidth),
+              el && (el.videoHeight || el.naturalHeight), video && el && isFinite(el.duration) ? el.duration : 0,
+              !!(video && el && !el.paused && !el.ended), sizes.get(url), index]);
           }
-          for (const v of document.querySelectorAll('video')) {
+          const videos = Array.from(document.querySelectorAll('video')).sort((a,b) => a.paused - b.paused);
+          for (const v of videos) {
+            if (!v.error) add(true, v.currentSrc || v.src, v);
+          }
+          for (const v of videos) {
             if (rows.length >= 200) break;
             if (!v.error) {
-              add(true, v.currentSrc || v.src);
               for (const source of v.querySelectorAll('source[src]')) {
                 if (rows.length >= 200) break;
                 add(true, source.src);
               }
             }
-            add(false, v.poster);
+
           }
-          for (const img of document.images) {
+          for (let i = 0; i < document.images.length; i++) {
+            const img = document.images[i];
             if (rows.length >= 400) break;
-            if (img.naturalWidth) add(false, img.currentSrc || img.src);
+            if (img.naturalWidth) add(false, img.currentSrc || img.src, img, i);
+          }
+          for (const v of videos) {
+            if (rows.length >= 400) break;
+            add(false, v.poster);
           }
           return rows;
         })()
