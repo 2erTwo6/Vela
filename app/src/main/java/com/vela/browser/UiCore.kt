@@ -292,6 +292,7 @@ fun Activity.appInputDialog(
     positive: String = "确定",
     negative: String = "取消",
     multiline: Boolean = false,
+    password: Boolean = false,
     onOk: (String) -> Unit
 ): AppDialogBox {
     val (dialog, root, pal) = buildAppDialog()
@@ -318,7 +319,11 @@ fun Activity.appInputDialog(
             maxLines = 8
             gravity = Gravity.TOP or Gravity.START
         } else {
-            inputType = InputType.TYPE_CLASS_TEXT
+            inputType = InputType.TYPE_CLASS_TEXT or (if (password) InputType.TYPE_TEXT_VARIATION_PASSWORD else 0)
+            if (password) {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                isSaveEnabled = false
+            }
             isSingleLine = true
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }

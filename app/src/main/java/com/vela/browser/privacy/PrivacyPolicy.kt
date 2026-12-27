@@ -89,7 +89,7 @@ class PrivacyPolicy(private val activity: MainActivity) {
     // ------------------------------------------------------------------------------------
     fun confirmClearBrowsingData() {
         activity.confirm("清除浏览数据", "将清除浏览历史、Cookies、缓存与网站数据。书签、脚本和下载文件会保留。", "清除") {
-            activity.library.clearHistory()
+            val cleared = activity.library.clearHistory()
             try {
                 CookieManager.getInstance().removeAllCookies(null)
                 CookieManager.getInstance().flush()
@@ -100,7 +100,7 @@ class PrivacyPolicy(private val activity: MainActivity) {
                 activity.current?.webView?.clearCache(true)
             } catch (_: Exception) { }
             activity.homeView.refresh()
-            activity.toast("浏览数据已清除")
+            if (cleared) activity.toast("浏览数据已清除")
         }
     }
 

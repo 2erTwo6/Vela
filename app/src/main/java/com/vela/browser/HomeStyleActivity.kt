@@ -90,7 +90,7 @@ class HomeStyleActivity : Activity() {
     // =====================================================================================
     override fun onCreate(savedInstanceState: Bundle?) {
         store = HomeStyleStore(this)
-        library = Library(this)
+        library = (application as VelaApp).library
         prefs = Prefs(this)
         section = savedInstanceState?.getInt(KEY_SECTION, -1) ?: -1
         setTheme(if (isDarkTheme()) R.style.Theme_Vela_Dark else R.style.Theme_Vela_Light)

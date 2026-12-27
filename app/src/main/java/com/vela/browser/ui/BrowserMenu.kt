@@ -20,7 +20,6 @@ import com.vela.browser.data.SiteConfig
 import com.vela.browser.data.UrlTools
 import com.vela.browser.tabs.BrowserTab
 import com.vela.browser.tabs.UaPresets
-import java.util.Locale
 
 /**
  * Primary browser menu, its paged grid, the tools sheet and the actions it dispatches.
@@ -61,13 +60,13 @@ class BrowserMenu(private val activity: MainActivity) {
             11 -> AppMenuVisual(R.drawable.ic_ui_menu_find, "页内查找")
             12 -> item(R.drawable.ic_ui_menu_save, "保存")
             13 -> AppMenuVisual(R.drawable.ic_ui_menu_offline, "离线页面")
-            14 -> item(R.drawable.ic_ui_menu_translate, "翻译")
+            14 -> if (tab?.page?.translation?.active == true) item(R.drawable.ic_ui_menu_translate, "原文", true)
+                else item(R.drawable.ic_ui_menu_translate, "翻译")
             15 -> AppMenuVisual(R.drawable.ic_ui_menu_source, "源码")
             16 -> if (prefs.fullscreen) AppMenuVisual(R.drawable.ic_ui_menu_fullscreen_exit, "关闭全屏", true) else AppMenuVisual(R.drawable.ic_ui_menu_fullscreen, "全屏")
             17 -> if (imageOn) AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "有图模式", true) else AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "无图模式")
             18 -> AppMenuVisual(R.drawable.ic_ui_menu_resource, "资源嗅探")
             19 -> AppMenuVisual(R.drawable.ic_ui_menu_useragent, "浏览器标识")
-            20 -> AppMenuVisual(R.drawable.ic_ui_menu_network_log, "网络日志")
             23 -> item(R.drawable.ic_ui_menu_mark_ad, "标记广告")
             24 -> AppMenuVisual(R.drawable.ic_ui_reload, "刷新网页")
             25 -> AppMenuVisual(R.drawable.ic_ui_menu_scan, "扫描二维码")
@@ -349,9 +348,8 @@ class BrowserMenu(private val activity: MainActivity) {
             15 -> if (tab != null && !tab.isHome) tab.viewSource() else activity.toast("请先打开网页")
             16 -> activity.setFullscreenMode(!prefs.fullscreen)
             17 -> toggleImages()
-            18 -> showNetworkLog()
+            18 -> showMediaSniffer()
             19 -> chooseUserAgentForCurrent()
-            20 -> showNetworkLog()
             23 -> activity.toast("标记广告：当前版本暂未提供该功能")
             24 -> activity.reloadOrStop()
             25 -> activity.qrController.launchQrScanner()
@@ -523,8 +521,7 @@ class BrowserMenu(private val activity: MainActivity) {
         add(R.drawable.ic_code, "查看源码") { activity.current?.takeIf { !it.isHome }?.viewSource() ?: activity.toast("请先打开网页") }
         add(R.drawable.ic_save, "保存网页") { activity.downloadController.savePage() }
         add(R.drawable.ic_print, "打印 / 保存为 PDF") { printPage() }
-        add(R.drawable.ic_translate, "翻译网页") { translatePage() }
-        add(R.drawable.ic_script, "网络日志", "本页加载的资源") { showNetworkLog() }
+        add(R.drawable.ic_translate, if (activity.current?.page?.translation?.active == true) "恢复原文" else "翻译网页") { translatePage() }
         add(R.drawable.ic_globe, "网站设定") { showSiteSettings() }
         s.body.addView(Space(activity), LinearLayout.LayoutParams(1, activity.dp(4)))
     }
@@ -591,7 +588,6 @@ class BrowserMenu(private val activity: MainActivity) {
         if (tab.isHome) { activity.toast("请先打开网页"); return }
         if (tab.readerMode) {
             val original = tab.originalUrl
-            tab.readerMode = false
             tab.loadUrl(original)
             activity.toast("已退出阅读模式")
         } else tab.enterReader()
@@ -636,43 +632,14 @@ class BrowserMenu(private val activity: MainActivity) {
 
     private fun translatePage() {
         val tab = activity.current ?: return
-        if (tab.isHome || tab.url.isBlank()) { activity.toast("请先打开网页"); return }
-        val url = "https://translate.google.com/translate?sl=auto&tl=${Locale.getDefault().language}&u=" + Uri.encode(tab.url)
-        activity.tabManager.newTab(url)
+        if (tab.isHome || tab.isErrorPage || tab.internalPage || !UrlTools.isHttp(tab.url)) {
+            activity.toast("请先打开网页")
+            return
+        }
+        tab.page?.translation?.toggle()
     }
 
-    fun showNetworkLog() {
-        activity.privacyPolicy.dismissSiteInfo()
-        val tab = activity.current ?: return
-        val items = synchronized(tab.resources) { tab.resources.toList() }
-        val pal = activity.palette()
-        val s = activity.showSheet("网络日志")
-        s.body.addView(TextView(activity).apply {
-            text = if (items.isEmpty()) "这个页面没有网络日志。" else "本页共加载 ${items.size} 个资源"
-            textSize = 13f; setTextColor(pal.muted); setPadding(activity.dp(14), activity.dp(6), activity.dp(14), activity.dp(8))
-        })
-        val scroll = android.widget.ScrollView(activity).apply { isFillViewport = false }
-        val col = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        for (u in items.asReversed()) {
-            val tv = TextView(activity).apply {
-                text = u
-                textSize = 12f
-                setTextColor(pal.text)
-                setPadding(activity.dp(14), activity.dp(6), activity.dp(14), activity.dp(6))
-                setTextIsSelectable(true)
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.MIDDLE
-            }
-            col.addView(tv)
-        }
-        scroll.addView(col)
-        scroll.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, activity.dp(340))
-        s.body.addView(scroll)
-        s.body.addView(activity.textButton("复制全部", pal.accent) {
-            activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("网络日志", items.joinToString("\n")))
-            activity.toast("已复制网络日志")
-        })
-    }
+    fun showMediaSniffer() = activity.showMediaSheet()
 
     fun showSiteSettings() {
         val tab = activity.current ?: return

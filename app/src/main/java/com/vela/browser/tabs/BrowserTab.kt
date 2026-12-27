@@ -45,7 +45,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 import java.util.Collections
-import java.util.concurrent.atomic.AtomicLong
+import com.vela.browser.tabs.BrowserTab.Companion.decodeJsString
 
 data class UaPreset(val id: Int, val name: String, val ua: String)
 
@@ -76,6 +76,7 @@ interface BrowserHost {
     val userscripts: UserscriptEngine
 
     fun onNewWindowTab(source: BrowserTab): BrowserTab
+    fun onHistoryChanged(tab: BrowserTab)
     fun onTabUpdated(tab: BrowserTab)
     fun onPageStarted(tab: BrowserTab, url: String)
     fun onPageFinished(tab: BrowserTab, url: String)
@@ -101,6 +102,7 @@ class BrowserWebView(context: Activity) : WebView(context) {
     var swipeGesture: WebSwipeGesture? = null
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) owner?.changed()
         val gesture = swipeGesture
         if (gesture != null && gesture.onWebTouch(ev)) return true
         return super.dispatchTouchEvent(ev)
@@ -127,20 +129,13 @@ class BrowserWebView(context: Activity) : WebView(context) {
     }
 }
 
-class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: Boolean) {
-    companion object {
-        private val seq = AtomicLong(1)
-        fun decodeJsString(raw: String?): String {
-            if (raw == null || raw == "null") return ""
-            return try {
-                val v = JSONTokener(raw).nextValue()
-                if (v is String) v else raw
-            } catch (_: Exception) { raw }
-        }
-    }
-
-    val id: Long = seq.getAndIncrement()
+internal class BrowserPage(private val tab: BrowserTab) {
+    private val activity = tab.activity
+    private val host = tab.host
+    private val incognito = tab.incognito
+    private val active get() = !destroyed && tab.page === this
     val webView: BrowserWebView = BrowserWebView(activity)
+    val translation = com.vela.browser.PageTranslation(webView)
     var title: String = ""
     @Volatile var url: String = ""
         set(value) {
@@ -162,7 +157,38 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
     var editableFocused: Boolean = false
     var canGoBack: Boolean = false
     var canGoForward: Boolean = false
-    val resources: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
+    @Volatile var media = MediaSniffer()
+        private set
+    var onMediaChanged: (() -> Unit)? = null
+    private val mediaPending = java.util.concurrent.atomic.AtomicBoolean()
+    private val notifyMedia = Runnable {
+        mediaPending.set(false)
+        if (active && media.hasMedia()) {
+            if (privacy.autoShowSniffer) host.onTabUpdated(tab)
+            onMediaChanged?.invoke()
+        }
+    }
+
+    private fun mediaChanged() {
+        if (mediaPending.compareAndSet(false, true)) handler.postDelayed(notifyMedia, 120)
+    }
+
+    fun scanMedia() {
+        if (!active || isHome || internalPage || isErrorPage || readerMode || !webView.settings.javaScriptEnabled) return
+        val current = media
+        evaluate(PageScripts.MEDIA_JS) { raw ->
+            if (current !== media || raw == null) return@evaluate
+            val rows = try { JSONArray(raw) } catch (_: Exception) { return@evaluate }
+            var changed = false
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONArray(i) ?: continue
+                val kind = if (row.optBoolean(0)) MediaKind.VIDEO else MediaKind.IMAGE
+                if (current.add(row.optString(1), kind)) changed = true
+            }
+            if (changed) mediaChanged()
+        }
+    }
+
     val consoleLogs: MutableList<String> = Collections.synchronizedList(mutableListOf<String>())
     val injectedStart: MutableSet<Long> = mutableSetOf()
     val injectedEnd: MutableSet<Long> = mutableSetOf()
@@ -173,15 +199,25 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
     private val privacy: PrivacySettingsStore = PrivacySettingsStore(activity)
 
     init {
-        webView.owner = this
+        webView.owner = tab
+        webView.setOnScrollChangeListener { _, x, y, _, _ ->
+            tab.changed()
+            pendingScroll?.let {
+                val threshold = 16 * activity.resources.displayMetrics.density
+                if (kotlin.math.abs(x) >= threshold || kotlin.math.abs(y) >= threshold) {
+                    handler.removeCallbacks(it)
+                    pendingScroll = null
+                }
+            }
+        }
         webView.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         webView.apply {
             settings.apply {
                 javaScriptEnabled = true
                 // The shared WebView data directory is also used by normal tabs, so
                 // incognito must not read or write the normal-mode DOM storage.
-                domStorageEnabled = !this@BrowserTab.incognito
-                databaseEnabled = !this@BrowserTab.incognito
+                domStorageEnabled = !this@BrowserPage.incognito
+                databaseEnabled = !this@BrowserPage.incognito
                 loadsImagesAutomatically = true
                 blockNetworkImage = false
                 javaScriptCanOpenWindowsAutomatically = true
@@ -207,23 +243,22 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
             webViewClient = Client()
             webChromeClient = Chrome()
             setDownloadListener { downloadUrl, userAgent, contentDisposition, mimeType, contentLength ->
-                host.onDownloadRequest(this@BrowserTab, downloadUrl, userAgent, contentDisposition, mimeType, contentLength)
+                host.onDownloadRequest(tab, downloadUrl, userAgent, contentDisposition, mimeType, contentLength)
             }
             setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                host.onFindResult(this@BrowserTab, activeMatchOrdinal, numberOfMatches)
+                if (active) host.onFindResult(tab, activeMatchOrdinal, numberOfMatches)
             }
-            setOnLongClickListener { host.onLongPress(this@BrowserTab) }
+            setOnLongClickListener { host.onLongPress(tab) }
                         
             swipeGesture = WebSwipeGesture(
                 this,
                 enabled = { host.prefs.backGesture },
-                canGoBack = { canGoBack() || !this@BrowserTab.isHome },
-                canGoForward = { canGoForward() },
+                canGoBack = { canGoBack() || tab.hasPrevious || !tab.isHome },
+                canGoForward = { canGoForward() || tab.hasNext },
                 onBack = {
-                    if (canGoBack()) goBack()
-                    else if (!this@BrowserTab.isHome) host.onRequestCloseTab(this@BrowserTab)
+                    if (!tab.goBack() && !tab.isHome) host.onRequestCloseTab(tab)
                 },
-                onForward = { if (canGoForward()) goForward() },
+                onForward = { tab.goForward() },
                 onTakeOver = { ev -> cancelNormalTouch(ev) }
             )
         }
@@ -309,12 +344,29 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
         if (privacy.forceZoom) evaluate(PageScripts.FORCE_ZOOM_JS)
     }
 
+    private var pendingScroll: Runnable? = null
+
+    fun restoreScroll(x: Int, y: Int) {
+        val target = url
+        pendingScroll = Runnable {
+            pendingScroll = null
+            if (active && url == target) webView.scrollTo(x, y)
+        }
+    }
+
+    private fun scheduleScroll() {
+        pendingScroll?.let {
+            handler.removeCallbacks(it)
+            handler.postDelayed(it, 250)
+        }
+    }
+
     fun updateNavigation() {
         canGoBack = webView.canGoBack()
         canGoForward = webView.canGoForward()
     }
 
-    fun loadUrl(target: String, select: Boolean = true) {
+    fun loadUrl(target: String) {
         if (destroyed) return
         readerMode = false
         isErrorPage = false
@@ -327,7 +379,7 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
         loading = true
         progress = 0
         injectedStart.clear(); injectedEnd.clear()
-        resources.clear()
+        media = MediaSniffer()
         applySettings(target)
         applyCookiePolicy()
                 
@@ -339,7 +391,7 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
         try {
             if (headers.isEmpty()) webView.loadUrl(target) else webView.loadUrl(target, headers)
         } catch (_: Exception) { }
-        host.onTabUpdated(this)
+        if (active) host.onTabUpdated(tab)
     }
 
     /** Load generated HTML (reader, source, internal pages) without touching history/scripts. */
@@ -355,7 +407,7 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
         loading = true
         progress = 0
         try { webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null) } catch (_: Exception) { }
-        host.onTabUpdated(this)
+        if (active) host.onTabUpdated(tab)
     }
 
     fun goBack(): Boolean {
@@ -378,7 +430,7 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
     fun stopLoading() {
         webView.stopLoading()
         loading = false
-        host.onTabUpdated(this)
+        if (active) host.onTabUpdated(tab)
     }
 
     fun toggleNight() {
@@ -406,7 +458,7 @@ class BrowserTab(val activity: Activity, val host: BrowserHost, val incognito: B
 
     fun evaluate(js: String, callback: (String?) -> Unit) {
         if (destroyed) return
-        try { webView.evaluateJavascript(js) { raw -> callback(raw) } } catch (_: Exception) { }
+        try { webView.evaluateJavascript(js) { raw -> if (active) callback(raw) } } catch (_: Exception) { }
     }
 
     fun requestPageInfo(callback: (JSONObject) -> Unit) {
@@ -495,7 +547,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
 
     private fun routeUrl(raw: String): Boolean {
         val u = raw.trim()
-        if (u.startsWith("vela://", true)) return host.onInternalUrl(this, u)
+        if (u.startsWith("vela://", true)) return !active || host.onInternalUrl(tab, u)
         if (u.startsWith("http://", true) || u.startsWith("https://", true)) {
             if (u.substringBefore('?').substringBefore('#').endsWith(".user.js", true)) {
                 host.onInstallScript(u)
@@ -537,16 +589,16 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         suppressedStart = true
         val html = PageScripts.errorPageHtml(failedUrl, code, description, activity.isDarkTheme())
         try { webView.loadDataWithBaseURL(failedUrl, html, "text/html", "utf-8", null) } catch (_: Exception) { }
-        host.onTabUpdated(this)
+        if (active) host.onTabUpdated(tab)
     }
 
     inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val u = request?.url?.toString() ?: return false
             if (u.startsWith("vela://error/")) {
-                if (!destroyed && isErrorPage && request.isForMainFrame && request.hasGesture()) {
+                if (active && isErrorPage && request.isForMainFrame && request.hasGesture()) {
                     when (u) {
-                        "vela://error/retry" -> host.onRetry(this@BrowserTab)
+                        "vela://error/retry" -> host.onRetry(tab)
                         "vela://error/mines" -> activity.showGame(MiniGame.MINES)
                         "vela://error/merge" -> activity.showGame(MiniGame.MERGE)
                     }
@@ -554,6 +606,10 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
                 return true
             }
             val http = u.startsWith("http://", true) || u.startsWith("https://", true)
+            if (active && http && request.isForMainFrame && request.hasGesture() &&
+                !u.substringBefore('?').substringBefore('#').endsWith(".user.js", true)) {
+                tab.discardForward()
+            }
             if (http && request.isForMainFrame && !request.hasGesture()) {
                 val from = UrlTools.host(url)
                 val to = UrlTools.host(u)
@@ -580,6 +636,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
 
         override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: Bitmap?) {
             if (destroyed || pageUrl == null) return
+            translation.reset()
             if (internalPage || readerMode || isErrorPage) return
             if (pageUrl == "about:blank") return
             readerMode = false
@@ -590,44 +647,52 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             loading = true
             progress = 0
             injectedStart.clear(); injectedEnd.clear()
-            resources.clear()
+            media = MediaSniffer()
             applySettings(pageUrl)
             applyCookiePolicy()
             editableFocused = false
-            host.onPageStarted(this@BrowserTab, pageUrl)
+            tab.changed()
+            if (!active) return
+            host.onPageStarted(tab, pageUrl)
             applyPrivacyScripts()
-            host.userscripts.inject(this@BrowserTab, pageUrl, "start")
+            host.userscripts.inject(tab, pageUrl, "start")
         }
 
         override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
             loading = false
             progress = 100
-            host.onTabUpdated(this@BrowserTab)
+            if (active) host.onTabUpdated(tab)
             return true
         }
 
         override fun onPageCommitVisible(view: WebView?, pageUrl: String?) {
-            if (destroyed || isHome || isErrorPage || readerMode || internalPage) return
+            if (!active || isHome || isErrorPage || readerMode || internalPage) return
+            scheduleScroll()
             applyPageCss()
             applyNight()
             applyPrivacyScripts()
             evaluate(PageScripts.EDITABLE_FOCUS_JS)
-            host.userscripts.inject(this@BrowserTab, url, "start")
+            host.userscripts.inject(tab, url, "start")
         }
 
         override fun onPageFinished(view: WebView?, pageUrl: String?) {
             if (destroyed) return
             loading = false
             progress = 100
+            tab.changed()
+            if (!active) return
+            scheduleScroll()
             if (internalPage) {
                 internalPage = false
                 updateNavigation()
-                host.onTabUpdated(this@BrowserTab)
-                host.onPageFinished(this@BrowserTab, url)
+                host.onTabUpdated(tab)
+                host.onPageFinished(tab, url)
                 return
             }
             if (isErrorPage) {
-                updateNavigation(); host.onTabUpdated(this@BrowserTab); host.onPageFinished(this@BrowserTab, url)
+                updateNavigation()
+                host.onTabUpdated(tab)
+                host.onPageFinished(tab, url)
                 return
             }
             if (!readerMode && pageUrl != null && !pageUrl.startsWith("data:")) {
@@ -640,29 +705,26 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
                 applyNight()
                 applyPrivacyScripts()
                 evaluate(PageScripts.EDITABLE_FOCUS_JS)
-                host.userscripts.inject(this@BrowserTab, url, "end")
-                handler.postDelayed({ if (!destroyed && !isHome) host.userscripts.inject(this@BrowserTab, url, "idle") }, 450)
+                if (privacy.autoShowSniffer || onMediaChanged != null) scanMedia()
+                host.userscripts.inject(tab, url, "end")
+                handler.postDelayed({ if (active && !isHome) host.userscripts.inject(tab, url, "idle") }, 450)
                 if (!incognito) host.library.addHistory(title, url)
             }
-            host.onTabUpdated(this@BrowserTab)
-            host.onPageFinished(this@BrowserTab, url)
+            host.onTabUpdated(tab)
+            host.onPageFinished(tab, url)
         }
 
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val req = request ?: return null
             val reqUrl = req.url?.toString() ?: return null
-            if (resources.size < 400) resources.add(reqUrl)
+            val current = media
             if (req.isForMainFrame) return null
                         
             if (host.adblock.shouldBlock(reqUrl, url)) {
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
+            if (req.method == "GET" && current.inspect(reqUrl, req.requestHeaders)) mediaChanged()
             return null
-        }
-
-        override fun onLoadResource(view: WebView?, resourceUrl: String?) {
-            if (resourceUrl != null && resources.size < 400) resources.add(resourceUrl)
-            super.onLoadResource(view, resourceUrl)
         }
 
         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -722,8 +784,9 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         override fun doUpdateVisitedHistory(view: WebView?, newUrl: String?, isReload: Boolean) {
             if (destroyed || isErrorPage || readerMode || internalPage || isHome) return
             if (!newUrl.isNullOrBlank() && newUrl != "about:blank" && newUrl != url) {
+                tab.changed()
                 url = newUrl
-                host.onTabUpdated(this@BrowserTab)
+                if (active) host.onTabUpdated(tab)
             }
             updateNavigation()
         }
@@ -733,13 +796,14 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         override fun onProgressChanged(view: WebView?, newProgress: Int) {
             progress = newProgress
             loading = newProgress < 100
-            host.onTabUpdated(this@BrowserTab)
+            if (active) host.onTabUpdated(tab)
         }
 
         override fun onReceivedTitle(view: WebView?, title: String?) {
             if (!title.isNullOrBlank() && !isErrorPage && !readerMode && !internalPage) {
-                this@BrowserTab.title = title
-                host.onTabUpdated(this@BrowserTab)
+                if (this@BrowserPage.title != title) tab.changed()
+                this@BrowserPage.title = title
+                if (active) host.onTabUpdated(tab)
             }
         }
 
@@ -749,14 +813,14 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             if (SiteIcons.origin(page) != SiteIcons.origin(url)) return
             favicon = icon
             if (!incognito) SiteIcons.save(activity, page, icon)
-            host.onTabUpdated(this@BrowserTab)
+            if (active) host.onTabUpdated(tab)
         }
 
         override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
-            if (destroyed || resultMsg == null) return false
+            if (!active || resultMsg == null) return false
             val open = {
-                if (!destroyed) {
-                    val tab = host.onNewWindowTab(this@BrowserTab)
+                if (active) {
+                    val tab = host.onNewWindowTab(this@BrowserPage.tab)
                     val transport = resultMsg.obj as? WebView.WebViewTransport
                     if (transport != null) {
                         transport.webView = tab.webView
@@ -778,7 +842,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         }
 
         override fun onCloseWindow(window: WebView?) {
-            if (window === webView) host.onRequestCloseTab(this@BrowserTab)
+            if (active && window === webView) host.onRequestCloseTab(tab)
         }
 
         override fun onShowFileChooser(webView: WebView?, filePathCallback: ValueCallback<Array<Uri>>?, fileChooserParams: FileChooserParams?): Boolean {
@@ -789,7 +853,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
 
         override fun onPermissionRequest(request: PermissionRequest?) {
             if (request == null) return
-            host.onPermissionRequest(this@BrowserTab, request)
+            if (active) host.onPermissionRequest(tab, request) else request.deny()
         }
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
@@ -811,12 +875,12 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         }
 
         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
-            if (view == null) return
+            if (!active || view == null) return
             host.onShowCustomView(view, callback ?: return)
         }
 
         override fun onHideCustomView() {
-            host.onHideCustomView()
+            if (active) host.onHideCustomView()
         }
 
         override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
@@ -836,7 +900,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
 
         @JavascriptInterface
         fun retry() {
-            activity.runOnUiThread { host.onRetry(this@BrowserTab) }
+            activity.runOnUiThread { if (active) host.onRetry(tab) }
         }
 
         @JavascriptInterface
@@ -931,13 +995,17 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         fun onBlob(mime: String, base64: String, name: String) {
             activity.runOnUiThread {
                 if (base64.isEmpty() || name == "ERROR") activity.toast("无法读取 Blob 数据")
-                else host.onBlobDownload(this@BrowserTab, mime, base64, name)
+                else host.onBlobDownload(tab, mime, base64, name)
             }
         }
     }
 
     fun destroy() {
+        if (destroyed) return
+        translation.reset()
         destroyed = true
+        (webView.parent as? ViewGroup)?.removeView(webView)
+        webView.owner = null
         handler.removeCallbacksAndMessages(null)
         try {
             webView.swipeGesture?.release()

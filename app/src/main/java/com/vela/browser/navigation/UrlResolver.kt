@@ -44,7 +44,7 @@ class UrlResolver(private val activity: MainActivity) {
         if (resolved.isEmpty()) return
         if (resolved.startsWith("vela://", true)) { routeInternalUrl(tab, resolved); return }
         if (!UrlTools.looksLikeUrl(text) && !text.startsWith("vela://", true)) addSearchHistory(text)
-        tab.loadUrl(resolved)
+        tab.navigate(resolved)
         if (tab === activity.current) activity.showWeb(tab)
         activity.updateChrome()
     }
@@ -65,7 +65,7 @@ class UrlResolver(private val activity: MainActivity) {
         when {
             lower.startsWith("vela://home") || lower == "vela://newtab" || lower == "vela://" -> {
                 if (tab === activity.current) activity.tabManager.goHome()
-                else { tab.isHome = true; tab.url = ""; tab.title = "" }
+                else tab.resetHome()
                 return true
             }
             lower.startsWith("vela://search") -> {

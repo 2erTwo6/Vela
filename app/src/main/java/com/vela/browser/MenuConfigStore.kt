@@ -12,12 +12,12 @@ object AppMenuCatalog {
     const val SETTINGS_ID = 10
 
     val DEFAULT_DISPLAYED: IntArray = intArrayOf(
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
         25, 34, 33, 39, 30, 28, 23, 29, 31, 35
     )
 
     val ALL_IDS: List<Int> = listOf(
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
         24, 25, 26, 23, 27, 28, 29, 30, 31, 32, 33, 40, 34, 35, 36, 37, 38, 39, 41
     )
 
@@ -41,7 +41,6 @@ object AppMenuCatalog {
         AppMenuEntry(17, "有图模式", R.drawable.ic_ui_menu_image_mode),
         AppMenuEntry(18, "资源嗅探", R.drawable.ic_ui_menu_resource),
         AppMenuEntry(19, "浏览器标识", R.drawable.ic_ui_menu_useragent),
-        AppMenuEntry(20, "网络日志", R.drawable.ic_ui_menu_network_log),
         AppMenuEntry(24, "刷新网页", R.drawable.ic_ui_reload),
         AppMenuEntry(25, "扫描二维码", R.drawable.ic_ui_menu_scan),
         AppMenuEntry(26, "网站设定", R.drawable.ic_ui_menu_site_conf),

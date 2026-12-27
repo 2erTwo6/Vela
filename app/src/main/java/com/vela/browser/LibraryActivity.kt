@@ -59,8 +59,8 @@ class LibraryActivity : Activity() {
     private data class DownloadDisplay(val detail: String, val short: String, val status: Int)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        library = Library(this)
-        downloads = DownloadStore(this)
+        library = (application as VelaApp).library
+        downloads = (application as VelaApp).downloads
         mode = intent.getStringExtra("mode") ?: "bookmarks"
         selectedTab = if (mode == "history") TAB_HISTORY else TAB_BOOKMARKS
                 
@@ -518,7 +518,7 @@ class LibraryActivity : Activity() {
         addLibraryAction(s, R.drawable.ic_open_external, "打开") { openUrl(entry.url) }
         addLibraryAction(s, R.drawable.ic_copy, "复制链接") { copyText(entry.url, "链接") }
         addLibraryAction(s, R.drawable.ic_delete, "删除记录", tint = s.pal.danger) {
-            library.removeHistory(entry.id)
+            library.removeHistory(setOf(entry.id))
             selectedIds.remove(entry.id)
             toast("已删除记录")
             renderList(keepScroll = true)
@@ -532,9 +532,8 @@ class LibraryActivity : Activity() {
             positive = "清空",
             negative = "取消",
             onPositive = {
-                library.clearHistory()
+                if (library.clearHistory()) toast("历史记录已清空")
                 selectedIds.clear()
-                toast("历史记录已清空")
                 renderList()
             }
         )
@@ -663,7 +662,7 @@ class LibraryActivity : Activity() {
                 positive = "删除",
                 negative = "取消",
                 onPositive = {
-                    for (id in ids) library.removeHistory(id)
+                    library.removeHistory(ids)
                     editing = false
                     selectedIds.clear()
                     toast("已删除 ${ids.size} 条历史记录")
@@ -677,7 +676,7 @@ class LibraryActivity : Activity() {
                 positive = "删除",
                 negative = "取消",
                 onPositive = {
-                    for (id in ids) library.removeBookmark(id)
+                    library.removeBookmarks(ids)
                     editing = false
                     selectedIds.clear()
                     toast("已删除 ${ids.size} 个书签")

@@ -3,7 +3,6 @@ package com.vela.browser.privacy
 import android.webkit.CookieManager
 import android.webkit.WebView
 import com.vela.browser.*
-import com.vela.browser.data.TabSnapshot
 
 /**
  * Entering and leaving incognito mode is a session-level operation: normal tabs are saved,
@@ -15,7 +14,7 @@ class IncognitoManager(private val activity: MainActivity) {
     fun enterIncognito() {
         if (activity.prefs.incognito) return
         // Save the normal-mode session before replacing the tab list.
-        activity.tabSessionStore.saveNormalTabs(activity.tabs)
+        activity.persistTabs()
         activity.tabManager.destroyAllTabs()
         activity.prefs.incognito = true
         // Persist normal-mode cookies before entering incognito. The shared WebView cookie
@@ -38,13 +37,7 @@ class IncognitoManager(private val activity: MainActivity) {
                 activity.tabManager.destroyAllTabs()
                 activity.prefs.incognito = false
                 clearIncognitoCache()
-                val snaps: List<TabSnapshot> = activity.tabSessionStore.loadSnapshots()
-                if (snaps.isEmpty()) {
-                    activity.tabManager.newTab(null, incognito = false, select = true)
-                } else {
-                    for (sn in snaps) activity.tabManager.newTab(sn.url, incognito = false, select = false)
-                    activity.tabManager.selectTab(activity.tabs[0])
-                }
+                activity.tabManager.restore()
                 activity.toast("已退出隐身模式")
             }
         )

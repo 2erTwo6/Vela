@@ -4,7 +4,6 @@ import android.app.DownloadManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -12,8 +11,6 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.webkit.URLUtil
 import android.widget.Toast
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 
 data class DownloadInfo(
@@ -32,41 +29,17 @@ data class DownloadInfo(
     }
 }
 
-class DownloadStore(context: Context) {
+class DownloadStore internal constructor(context: Context, private val db: VelaDatabase) {
     private val app: Context = context.applicationContext
-    private val sp: SharedPreferences = app.getSharedPreferences("vela_downloads", Context.MODE_PRIVATE)
     private val dm: DownloadManager = app.getSystemService(DownloadManager::class.java)
-    val records: MutableList<DownloadRecord> = mutableListOf()
+    private val tasks by lazy { db.downloads().get() }
+    val records: List<DownloadRecord> get() = tasks
 
-    init { load() }
-
-    private fun load() {
-        try {
-            val a = JSONArray(sp.getString("records", "[]") ?: "[]")
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                records.add(DownloadRecord(
-                    o.optLong("id"), o.optLong("dmId", -1), o.optString("url"), o.optString("fileName"),
-                    o.optString("mime"), o.optString("title"), o.optString("ua"), o.optString("referer"),
-                    o.optString("localUri"), o.optLong("totalSize"), o.optLong("time"), o.optInt("status"), o.optString("error")
-                ))
-            }
-        } catch (_: Exception) { }
-    }
-
-    private fun save() {
-        try {
-            val a = JSONArray()
-            for (r in records) {
-                val o = JSONObject()
-                o.put("id", r.id); o.put("dmId", r.dmId); o.put("url", r.url); o.put("fileName", r.fileName)
-                o.put("mime", r.mime); o.put("title", r.title); o.put("ua", r.ua); o.put("referer", r.referer)
-                o.put("localUri", r.localUri); o.put("totalSize", r.totalSize); o.put("time", r.time)
-                o.put("status", r.status); o.put("error", r.error)
-                a.put(o)
-            }
-            sp.edit().putString("records", a.toString()).apply()
-        } catch (_: Exception) { }
+    private fun record(rec: DownloadRecord) {
+        rec.id = maxOf(rec.id, (tasks.firstOrNull()?.id ?: 0L) + 1)
+        tasks.add(0, rec)
+        val snapshot = rec.copy()
+        db.write { putDownload(snapshot) }
     }
 
     fun hasStoragePermission(context: Context): Boolean {
@@ -100,8 +73,7 @@ class DownloadStore(context: Context) {
                 id = System.currentTimeMillis(), dmId = dmId, url = url, fileName = safe, mime = mime,
                 title = title, ua = ua, referer = referer, time = System.currentTimeMillis(), status = DownloadInfo.STATUS_PENDING
             )
-            records.add(0, rec)
-            save()
+            record(rec)
             return rec
         } catch (e: Exception) {
             Toast.makeText(app, "下载失败：${e.localizedMessage ?: "未知错误"}", Toast.LENGTH_LONG).show()
@@ -134,8 +106,9 @@ class DownloadStore(context: Context) {
                 else if (Build.VERSION.SDK_INT >= 29) app.contentResolver.delete(u, null, null)
             } catch (_: Exception) { }
         }
-        records.removeAll { it.id == rec.id }
-        save()
+        val id = rec.id
+        tasks.removeAll { it.id == id }
+        db.write { delete("downloads", "id=?", arrayOf(id.toString())) }
     }
 
     fun restart(rec: DownloadRecord): DownloadRecord? {
@@ -195,8 +168,7 @@ class DownloadStore(context: Context) {
                 title = title, localUri = uri.toString(), totalSize = bytes.size.toLong(),
                 time = System.currentTimeMillis(), status = DownloadInfo.STATUS_SUCCESSFUL
             )
-            records.add(0, rec)
-            save()
+            record(rec)
             return rec
         } catch (e: Exception) {
             Toast.makeText(app, "保存失败：${e.localizedMessage ?: ""}", Toast.LENGTH_LONG).show()

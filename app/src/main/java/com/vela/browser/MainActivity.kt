@@ -101,7 +101,6 @@ class MainActivity : Activity(), BrowserHost {
     private var volumeScrollAnimator: ObjectAnimator? = null
 
     private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var animBackCallback: android.window.OnBackInvokedCallback? = null
     private val privacy: PrivacySettingsStore by lazy { PrivacySettingsStore(this) }
     private var seenSiteRevision = -1
 
@@ -145,13 +144,13 @@ class MainActivity : Activity(), BrowserHost {
             finish()
             return
         }
-        library = Library(this)
+        library = (application as VelaApp).library
         adblock = AdBlocker(this, prefs)
         scripts = ScriptStore(this)
-        downloads = DownloadStore(this)
+        downloads = (application as VelaApp).downloads
         gestureSettings = GestureSettingsStore(this)
         userscripts = UserscriptEngine(this, prefs, scripts)
-        tabSessionStore = TabSessionStore(library)
+        tabSessionStore = TabSessionStore(library, noBackupFilesDir)
         tabManager = TabManager(this)
         navigation = UrlResolver(this)
         suggestions = SuggestionController(this)
@@ -165,7 +164,7 @@ class MainActivity : Activity(), BrowserHost {
         applySystemBars()
         lastDark = palette().dark
         buildUi()
-        installMainBackHandler()
+        installAppBackHandler { handleBack() }
         ttsController = TtsController(this) { speaking ->
             runOnUiThread {
                 if (!isFinishing && ::ttsBar.isInitialized) ttsBar.visibility = if (speaking) View.VISIBLE else View.GONE
@@ -179,11 +178,7 @@ class MainActivity : Activity(), BrowserHost {
         // be dropped here; normal-mode cookies and site storage must stay untouched.
         if (wasIncognito) incognitoManager.clearIncognitoCache()
 
-        if (prefs.restoreTabs) {
-            val snaps = tabSessionStore.restoreSnapshots()
-            for (s in snaps) tabManager.newTab(s.url, incognito = false, select = false)
-        }
-        if (tabs.isEmpty()) tabManager.newTab(null, incognito = false, select = true) else tabManager.selectTab(tabs[0])
+        if (prefs.restoreTabs) tabManager.restore() else tabManager.newTab()
         val launchInput = navigation.intentInput(intent, true)
         if (launchInput != null) navigation.openFromIntent(launchInput)
         applyToolbarPosition()
@@ -209,27 +204,31 @@ class MainActivity : Activity(), BrowserHost {
         navigation.openFromIntent(input)
     }
 
+    private var resumed = false
+
+    internal fun setTimersPaused(paused: Boolean) {
+        if (!::tabManager.isInitialized || videoView != null) return
+        val view = current?.page?.webView ?: return
+        if (paused) view.pauseTimers() else view.resumeTimers()
+    }
+
     override fun onResume() {
         super.onResume()
+        resumed = true
         if (::root.isInitialized) {
             if (lastDark != palette().dark) { recreate(); return }
             applyConfiguredOrientation()
             applyToolbarPosition()
-            // onPause() pauses the current WebView. Resume it when the activity comes back;
-            // otherwise the page stops drawing and only the theme background is left on screen.
-            current?.let { tab ->
-                if (!tab.destroyed) {
-                    try { tab.webView.onResume() } catch (_: Exception) { }
-                }
+            if (videoView == null) current?.webView?.let {
+                it.onResume()
             }
-            refreshMainBackHandler()
             // A site config changed in SiteConfigActivity/SiteSettingsActivity bumps the store
             // revision: reapply every tab and reload web pages so UA/JS/images/text-size take
             // effect immediately when returning.
             val rev = prefs.siteConfigs.revision()
             val siteChanged = seenSiteRevision >= 0 && rev != seenSiteRevision
             seenSiteRevision = rev
-            for (t in tabs) if (!t.destroyed) {
+            for (t in tabs) if (t.page != null) {
                 t.applySettings(if (!t.isHome) t.url else null)
                 t.applyCookiePolicy()
                 t.applyPrivacyScripts()
@@ -244,13 +243,27 @@ class MainActivity : Activity(), BrowserHost {
     }
 
     override fun onPause() {
-        current?.let { if (!it.destroyed) it.webView.onPause() }
+        resumed = false
+        if (::tabManager.isInitialized) current?.let {
+            if (videoView == null) it.webView.onPause()
+            if (it.editableFocused) it.changed()
+        }
         if (::library.isInitialized) persistTabs()
         super.onPause()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        persistTabs()
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::tabManager.isInitialized) tabManager.trimMemory(level)
+    }
+
     override fun onDestroy() {
-        removeMainBackCallbacks()
+        removeAppBackHandler()
         ttsController?.shutdown()
         if (::bottomBar.isInitialized) bottomBar.cancelAnimations()
         if (::privacyPolicy.isInitialized) privacyPolicy.dismissSiteInfo(immediate = true)
@@ -300,77 +313,6 @@ class MainActivity : Activity(), BrowserHost {
         val now = System.currentTimeMillis()
         if (now - lastBackPress < 2000) { finish() }
         else { lastBackPress = now; toast("再按一次退出") }
-    }
-
-    // =====================================================================================
-    // Predictive back
-    // =====================================================================================
-    // Vela mirrors the system opt-in: while the switch is off and predictive back is active,
-    // register an OnBackAnimationCallback that slides the page root with gesture progress;
-    // otherwise handle back immediately with no in-app preview.
-    private fun mainPredictiveBackAnimated(): Boolean =
-        Build.VERSION.SDK_INT >= 34 && PrivacySettingsStore.predictiveBackSupported(this) &&
-            !privacy.disablePredictiveBack
-
-    private fun installMainBackHandler() {
-        if (mainPredictiveBackAnimated()) {
-            val cb = object : android.window.OnBackAnimationCallback {
-                override fun onBackStarted(backEvent: android.window.BackEvent) {
-                    if (::root.isInitialized) {
-                        root.animate().cancel()
-                        root.translationX = 0f
-                    }
-                }
-
-                override fun onBackProgressed(backEvent: android.window.BackEvent) {
-                    if (!::root.isInitialized) return
-                    val p = backEvent.progress.coerceIn(0f, 1f)
-                    root.translationX = p * 24f * resources.displayMetrics.density
-                }
-
-                override fun onBackCancelled() {
-                    settleBackPreview()
-                }
-
-                override fun onBackInvoked() {
-                    if (::root.isInitialized) {
-                        root.animate().cancel()
-                        root.translationX = 0f
-                    }
-                    handleBack()
-                }
-            }
-            animBackCallback = cb
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb
-            )
-        } else {
-            installAppBackHandler { handleBack() }
-        }
-    }
-
-    private fun settleBackPreview() {
-        if (!::root.isInitialized) return
-        root.animate().translationX(0f).setDuration(120L).start()
-    }
-
-    /** Re-registers the back callback when the user flipped "禁用预测返回手势" in Settings. */
-    private fun refreshMainBackHandler() {
-        if (!::root.isInitialized) return
-        val wantAnimation = mainPredictiveBackAnimated()
-        if (wantAnimation == (animBackCallback != null)) return
-        removeMainBackCallbacks()
-        installMainBackHandler()
-    }
-
-    private fun removeMainBackCallbacks() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            animBackCallback?.let {
-                try { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) } catch (_: Exception) { }
-            }
-        }
-        animBackCallback = null
-        removeAppBackHandler()
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
@@ -501,7 +443,7 @@ class MainActivity : Activity(), BrowserHost {
             onOpenSearch = { suggestions.openUrlInput("", selectAll = false) },
             onOpenUrl = { url ->
                 val tab = current
-                if (tab != null) { tab.loadUrl(url); showWeb(tab) }
+                if (tab != null) { tab.navigate(url); showWeb(tab) }
             },
             onBookmarks = { navigation.openLibrary("bookmarks") },
             onInternalUrl = { url -> current?.let { onInternalUrl(it, url) } },
@@ -605,7 +547,7 @@ class MainActivity : Activity(), BrowserHost {
             setForeground(ripple(true))
             visibility = View.GONE
             contentDescription = "资源嗅探"
-            setOnClickListener { browserMenu.showNetworkLog() }
+            setOnClickListener { browserMenu.showMediaSniffer() }
         }
         addressRow.addView(resourceButton, LinearLayout.LayoutParams(dp(48), dp(48)))
 
@@ -762,7 +704,7 @@ class MainActivity : Activity(), BrowserHost {
                 securityIcon.contentDescription = "网站信息"
                 // Only auto-revealed when "自动展示嗅探按钮" is on. The menu's 资源嗅探 entry
                 // stays available for manual sniffing in either state.
-                resourceButton.visibility = if (privacy.autoShowSniffer && !tab.isErrorPage && !tab.readerMode && tab.resources.isNotEmpty()) View.VISIBLE else View.GONE
+                resourceButton.visibility = if (privacy.autoShowSniffer && !tab.isErrorPage && !tab.readerMode && !tab.internalPage && tab.page?.media?.hasMedia() == true) View.VISIBLE else View.GONE
                 reloadButton.setImageResource(R.drawable.ic_ui_reload)
                 reloadButton.contentDescription = "刷新网页"
             }
@@ -780,6 +722,7 @@ class MainActivity : Activity(), BrowserHost {
     }
 
     internal fun showWeb(tab: BrowserTab) {
+        if (tab !== current || tab.destroyed) return
         homeView.visibility = View.GONE
         topBar.visibility = View.VISIBLE
         if (tab.webView.parent !== browserContainer) {
@@ -787,10 +730,11 @@ class MainActivity : Activity(), BrowserHost {
             browserContainer.removeAllViews()
             browserContainer.addView(tab.webView)
         }
-        try { tab.webView.onResume() } catch (_: Exception) { }
+        if (resumed && videoView == null) tab.webView.onResume()
     }
 
     internal fun attachHome(tab: BrowserTab) {
+        if (resumed && videoView == null) tab.webView.onResume()
         browserContainer.removeAllViews()
         homeView.visibility = View.VISIBLE
         topBar.visibility = View.VISIBLE
@@ -800,7 +744,14 @@ class MainActivity : Activity(), BrowserHost {
     // =====================================================================================
     // BrowserHost callbacks
     // =====================================================================================
-    override fun onNewWindowTab(source: BrowserTab): BrowserTab = tabManager.onNewWindowTab(source)
+    override fun onNewWindowTab(source: BrowserTab): BrowserTab = tabManager.newWindow(source.incognito || prefs.incognito)
+
+    override fun onHistoryChanged(tab: BrowserTab) {
+        if (tab !== current) return
+        if (findVisible) closeFind()
+        showWeb(tab)
+        updateChrome()
+    }
 
     override fun onTabUpdated(tab: BrowserTab) {
         if (tab === current) updateChrome()
@@ -887,9 +838,7 @@ class MainActivity : Activity(), BrowserHost {
 
     override fun onShowSource(source: String) {
         val incognito = current?.incognito ?: prefs.incognito
-        val tab = BrowserTab(this, this, incognito)
-        tab.isHome = false
-        tabManager.addTab(tab, select = true)
+        val tab = tabManager.newWindow(incognito)
         val pal = palette()
         val bg = if (pal.dark) "#121212" else "#ffffff"
         val fg = if (pal.dark) "#e6e6e6" else "#1f1f1f"
@@ -1018,7 +967,7 @@ class MainActivity : Activity(), BrowserHost {
             s.body.addView(rowView(iconCircle(icon, 36, s.pal.text, s.pal.chip, 20), label, null, null, RowOpts(onClick = { s.dismiss(); action() })),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        add(R.drawable.ic_home, "打开") { current?.let { it.loadUrl(bm.url); showWeb(it) } }
+        add(R.drawable.ic_home, "打开") { current?.let { it.navigate(bm.url); showWeb(it) } }
         add(R.drawable.ic_add, "在新标签页打开") { tabManager.newTab(bm.url) }
         add(R.drawable.ic_edit, "编辑收藏") {
             appInputDialog("编辑主页收藏", initial = bm.title, hint = "名称", positive = "下一步") { name ->
@@ -1056,7 +1005,7 @@ class MainActivity : Activity(), BrowserHost {
 
     internal fun persistTabs() {
         if (!::library.isInitialized || !::tabSessionStore.isInitialized) return
-        tabSessionStore.persist(tabs, prefs.incognito)
+        tabSessionStore.persist(tabs, current, prefs.incognito)
     }
 
     // =====================================================================================

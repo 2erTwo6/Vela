@@ -3,7 +3,6 @@ package com.vela.browser.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.http.SslError
-import android.os.Build
 
 class PrivacySettingsStore(context: Context) {
     private val sp: SharedPreferences =
@@ -38,10 +37,6 @@ class PrivacySettingsStore(context: Context) {
         get() = sp.getBoolean(KEY_AUTO_SNIFFER, false)
         set(v) = sp.edit().putBoolean(KEY_AUTO_SNIFFER, v).apply()
 
-    var disablePredictiveBack: Boolean
-        get() = sp.getBoolean(KEY_DISABLE_PREDICTIVE_BACK, false)
-        set(v) = sp.edit().putBoolean(KEY_DISABLE_PREDICTIVE_BACK, v).apply()
-
     var disableCustomTabs: Boolean
         get() = sp.getBoolean(KEY_DISABLE_CUSTOM_TABS, false)
         set(v) = sp.edit().putBoolean(KEY_DISABLE_CUSTOM_TABS, v).apply()
@@ -71,7 +66,6 @@ class PrivacySettingsStore(context: Context) {
         private const val KEY_FORCE_ZOOM = "force_zoom"
         private const val KEY_WEB_DEBUG = "web_debug"
         private const val KEY_AUTO_SNIFFER = "auto_show_sniffer"
-        private const val KEY_DISABLE_PREDICTIVE_BACK = "disable_predictive_back"
         private const val KEY_DISABLE_CUSTOM_TABS = "disable_custom_tabs"
         private const val KEY_COOKIES = "cookies_enabled"
         private const val KEY_THIRD_PARTY_COOKIES = "third_party_cookies"
@@ -104,13 +98,6 @@ class PrivacySettingsStore(context: Context) {
             if (error.hasError(SslError.SSL_NOTYETVALID)) mask = mask or SSL_NOT_YET_VALID
             if (error.hasError(SslError.SSL_INVALID)) mask = mask or SSL_INVALID
             return mask
-        }
-
-        fun predictiveBackSupported(context: Context): Boolean {
-            if (Build.VERSION.SDK_INT < 34) return false
-            val manufacturer = Build.MANUFACTURER ?: ""
-            return !manufacturer.equals("HONOR", ignoreCase = true) &&
-                !manufacturer.equals("HUAWEI", ignoreCase = true)
         }
     }
 }

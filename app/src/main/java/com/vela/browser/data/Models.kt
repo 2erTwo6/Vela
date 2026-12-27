@@ -86,5 +86,8 @@ data class SiteProfile(
 /** A tab snapshot persisted for session restore. */
 data class TabSnapshot(
     val url: String = "",
-    val title: String = ""
+    val title: String = "",
+    val selected: Boolean = false,
+    val lastActive: Long = 0,
+    val stateFile: String = ""
 )

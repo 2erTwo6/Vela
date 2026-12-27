@@ -216,6 +216,7 @@ class AppTabsPanel(
             } else {
                 r.icon.setImageResource(R.drawable.ic_ui_tab_default)
                 r.icon.setColorFilter(pal.icon)
+                if (!r.tab.incognito && r.tab.page == null) SiteIcons.bind(r.icon, r.tab.url)
             }
         }
     }

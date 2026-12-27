@@ -13,6 +13,20 @@ class TabManager(private val activity: MainActivity) {
     val tabs: MutableList<BrowserTab> get() = _tabs
     var current: BrowserTab? = null
 
+    fun restore() {
+        val records = activity.tabSessionStore.loadSnapshots()
+        for (record in records) tabs.add(BrowserTab(activity, activity, false, record))
+        if (tabs.isEmpty()) newTab() else selectTab(tabs[records.indexOfFirst { it.selected }.coerceAtLeast(0)])
+    }
+
+    fun trimMemory(level: Int) {
+        val selected = HistoryPolicy.pressureWindow(level, true)
+        val background = HistoryPolicy.pressureWindow(level, false) ?: return
+        for (tab in tabs) {
+            if (tab !== current) tab.trim(background) else if (selected != null) tab.trim(selected)
+        }
+    }
+
     fun newTab(
         url: String? = null,
         incognito: Boolean = activity.prefs.incognito,
@@ -20,30 +34,27 @@ class TabManager(private val activity: MainActivity) {
     ): BrowserTab {
         val tab = BrowserTab(activity, activity, incognito)
         tabs.add(tab)
-        if (select) selectTab(tab)
+        if (select) selectTab(tab) else tab.activate(activity.tabSessionStore)
         val target = url ?: activity.prefs.homepage.ifBlank { null }
         if (target != null) {
             tab.loadUrl(target)
             if (select && tab === current) activity.showWeb(tab)
         }
+        if (!select) tab.pauseNewBackgroundTab()
         activity.updateTabsBadge()
         activity.updateChrome()
         activity.persistTabs()
         return tab
     }
 
-    fun addTab(tab: BrowserTab, select: Boolean = true) {
-        tabs.add(tab)
-        if (select) selectTab(tab) else activity.updateTabsBadge()
-    }
-
-    fun selectTab(tab: BrowserTab) {
+    fun selectTab(tab: BrowserTab, emptyWindow: Boolean = false) {
         if (tab.destroyed) return
         activity.privacyPolicy.dismissSiteInfo()
         val old = current
-        if (old != null && old !== tab) { try { old.webView.onPause() } catch (_: Exception) { } }
+        if (old != null && old !== tab && !old.destroyed) old.leave()
         activity.suggestions.cancelEditingState()
         current = tab
+        tab.activate(activity.tabSessionStore, emptyWindow)
         if (tab.isHome) activity.attachHome(tab) else activity.showWeb(tab)
         try { tab.applyCookiePolicy() } catch (_: Exception) { }
         activity.updateChrome()
@@ -70,8 +81,6 @@ class TabManager(private val activity: MainActivity) {
                 selectTab(tabs[idx.coerceAtMost(tabs.lastIndex)])
             }
         }
-        (tab.webView.parent as? android.view.ViewGroup)?.removeView(tab.webView)
-        if (tab === current) current = null
         tab.destroy()
         if (tabs.isNotEmpty() && current == null) selectTab(tabs.last())
         activity.updateTabsBadge()
@@ -96,32 +105,22 @@ class TabManager(private val activity: MainActivity) {
         val tab = current ?: return
         if (activity.prefs.homepage.isNotBlank()) {
             if (tab.url == activity.prefs.homepage && !tab.isHome) { tab.reload(); return }
-            tab.loadUrl(activity.prefs.homepage)
+            tab.navigate(activity.prefs.homepage)
             activity.showWeb(tab)
             return
         }
         if (tab.isHome) { activity.homeView.refresh(); return }
 
-        tab.isHome = true
-        tab.isErrorPage = false
-        tab.readerMode = false
-        tab.internalPage = false
-        tab.url = ""
-        tab.title = ""
-        tab.progress = 0
-        tab.loading = false
-        try { tab.webView.stopLoading(); tab.webView.loadUrl("about:blank") } catch (_: Exception) { }
+        tab.resetHome()
         activity.attachHome(tab)
         activity.updateChrome()
         activity.updateTabsBadge()
     }
 
-    fun onNewWindowTab(source: BrowserTab): BrowserTab {
-        val tab = BrowserTab(activity, activity, source.incognito || activity.prefs.incognito)
-        tab.isHome = false
+    fun newWindow(incognito: Boolean): BrowserTab {
+        val tab = BrowserTab(activity, activity, incognito)
         tabs.add(tab)
-        selectTab(tab)
-        activity.updateTabsBadge()
+        selectTab(tab, emptyWindow = true)
         return tab
     }
 
@@ -163,7 +162,6 @@ class TabManager(private val activity: MainActivity) {
     fun closeOtherTabs(tab: BrowserTab) {
         for (t in tabs.toList()) {
             if (t !== tab) {
-                (t.webView.parent as? android.view.ViewGroup)?.removeView(t.webView)
                 t.destroy()
             }
         }

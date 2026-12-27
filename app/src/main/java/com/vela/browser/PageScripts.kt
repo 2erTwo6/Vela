@@ -4,6 +4,37 @@ import org.json.JSONObject
 
 /** JavaScript snippets injected into pages for reader mode, night mode, page info, TTS and blob saving. */
 object PageScripts {
+    // Supplement request hints with loaded media, including cached and extensionless URLs.
+    const val MEDIA_JS = """
+        (function(){
+          const rows = [], seen = new Set();
+          let remaining = 240000;
+          function add(video, url) {
+            if (!url || !/^https?:\/\//i.test(url) || url.length > 8192 ||
+                url.length > remaining || seen.has(url)) return;
+            remaining -= url.length;
+            seen.add(url);
+            rows.push([video, url]);
+          }
+          for (const v of document.querySelectorAll('video')) {
+            if (rows.length >= 200) break;
+            if (!v.error) {
+              add(true, v.currentSrc || v.src);
+              for (const source of v.querySelectorAll('source[src]')) {
+                if (rows.length >= 200) break;
+                add(true, source.src);
+              }
+            }
+            add(false, v.poster);
+          }
+          for (const img of document.images) {
+            if (rows.length >= 400) break;
+            if (img.naturalWidth) add(false, img.currentSrc || img.src);
+          }
+          return rows;
+        })()
+    """
+
     const val NIGHT_CSS = "html{filter:invert(1) hue-rotate(180deg) brightness(.95) !important}img,video,canvas,iframe,picture,[style*=\"background-image\"]{filter:invert(1) hue-rotate(180deg) brightness(1.05) !important}"
 
     fun nightOnJs(): String = "(function(){try{var id='vela-night';var e=document.getElementById(id);if(!e){e=document.createElement('style');e.id=id;e.textContent=" +

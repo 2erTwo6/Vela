@@ -30,7 +30,6 @@ import android.widget.TextView
 import com.vela.browser.data.AdBlocker
 import com.vela.browser.tabs.UaPresets
 import com.vela.browser.ui.AppInterpolators
-import com.vela.browser.data.Bookmark
 import com.vela.browser.data.DownloadStore
 import com.vela.browser.data.GestureSettingsStore
 import com.vela.browser.data.AppVideoGesture
@@ -77,6 +76,7 @@ class SettingsActivity : Activity() {
         private const val PAGE_ADBLOCK = "广告拦截"
         private const val PAGE_SEARCH = "搜索设置"
         private const val PAGE_NIGHT = "夜间模式"
+        private const val PAGE_TRANSLATION = "网页翻译"
         private const val PAGE_READER = "阅读模式"
         private const val PAGE_TOOLBAR = "工具栏设置"
         private const val PAGE_MENU = "定制菜单"
@@ -97,7 +97,7 @@ class SettingsActivity : Activity() {
         private const val PAGE_ABOUT = "关于"
 
         private val SUB_PAGES = setOf(
-            PAGE_GENERAL, PAGE_ADBLOCK, PAGE_SEARCH, PAGE_NIGHT, PAGE_READER,
+            PAGE_GENERAL, PAGE_ADBLOCK, PAGE_SEARCH, PAGE_NIGHT, PAGE_READER, PAGE_TRANSLATION,
             PAGE_TOOLBAR, PAGE_MENU, PAGE_MENU_EDITOR, PAGE_CTX_MENU, PAGE_SITES, PAGE_ACTIONS,
             PAGE_VIDEO_GESTURES, PAGE_KEYBOARD,
             PAGE_CUSTOM, PAGE_PRIVACY, PAGE_ADVANCED, PAGE_SCRIPTS, PAGE_ABOUT,
@@ -112,10 +112,10 @@ class SettingsActivity : Activity() {
         prefs = Prefs(this)
         privacy = PrivacySettingsStore(this)
         gestureSettings = GestureSettingsStore(this)
-        library = Library(this)
+        library = (application as VelaApp).library
         adblock = AdBlocker(this, prefs)
         scripts = ScriptStore(this)
-        downloads = DownloadStore(this)
+        downloads = (application as VelaApp).downloads
         setTheme(if (isDarkTheme()) R.style.Theme_Vela_Dark else R.style.Theme_Vela_Light)
         super.onCreate(savedInstanceState)
         applySystemBars()
@@ -281,6 +281,7 @@ class SettingsActivity : Activity() {
             PAGE_ADBLOCK -> renderAdblock()
             PAGE_SEARCH -> renderSearch()
             PAGE_NIGHT -> renderNight()
+            PAGE_TRANSLATION -> renderTranslation()
             PAGE_READER -> renderReader()
             PAGE_TOOLBAR -> renderToolbar()
             PAGE_MENU -> renderMenu()
@@ -504,7 +505,7 @@ class SettingsActivity : Activity() {
         item("语言", "通用", PAGE_GENERAL)
         item("主页", "通用", PAGE_GENERAL)
         item("搜索设置", "通用", PAGE_SEARCH)
-        item("AI 设置", "通用", PAGE_GENERAL)
+        item("网页翻译", "通用 · 微软翻译 · OpenAI API · 模型 · 目标语言 · 翻译模式 · 替换翻译 · 双语对照", PAGE_TRANSLATION)
         item("屏幕方向", "通用", PAGE_GENERAL)
         item("下载目录", "通用", PAGE_GENERAL)
         item("下载器", "通用", PAGE_GENERAL)
@@ -568,7 +569,6 @@ class SettingsActivity : Activity() {
         item("强制缩放", "高级", PAGE_ADVANCED)
         item("自动展示嗅探按钮", "高级", PAGE_ADVANCED)
         item("允许调试网页", "高级", PAGE_ADVANCED)
-        if (PrivacySettingsStore.predictiveBackSupported(this)) item("禁用预测返回手势", "高级", PAGE_ADVANCED)
         item("禁用 Custom Tabs", "高级", PAGE_ADVANCED)
         item("忽略 SSL 证书警告", "高级", PAGE_ADVANCED)
         // 脚本
@@ -611,9 +611,7 @@ class SettingsActivity : Activity() {
         }
         addRow("主页", homepageSummary()) { chooseHomepage() }
         addRow("搜索设置") { renderPage(PAGE_SEARCH) }
-        addRow("AI 设置") {
-            notAvailable("AI 设置", "AI 设置暂未提供：Vela 当前不包含 AI 摘要、AI 问答或 AI 搜索等功能。")
-        }
+        addRow(PAGE_TRANSLATION, TranslationSettings(this).provider) { renderPage(PAGE_TRANSLATION) }
         addRow("屏幕方向", orientationLabel(orientationMode())) { chooseOrientation() }
         addRow("下载目录", "内部存储/Download/Vela") {
             notAvailable("下载目录", "下载文件保存在「内部存储/Download/Vela」，由系统下载管理器管理，暂不支持更改下载目录。")
@@ -801,6 +799,52 @@ class SettingsActivity : Activity() {
     // =====================================================================================
     // 阅读模式 sub page
     // =====================================================================================
+    private fun renderTranslation() {
+        val settings = TranslationSettings(this)
+        addRow("翻译服务", settings.provider) {
+            appChoiceSheet("翻译服务", listOf("微软翻译" to "默认，无需配置", "OpenAI 兼容接口" to "使用自定义模型"),
+                if (settings.openAI) 1 else 0) {
+                settings.select(it == 1)
+                renderContent()
+            }
+        }
+        val modes = listOf("替换翻译" to "在原位置显示译文", "双语对照" to "在原文下方显示译文")
+        val mode = if (settings.bilingual) 1 else 0
+        addRow("翻译模式", modes[mode].first) {
+            appChoiceSheet("翻译模式", modes, mode) {
+                settings.setBilingual(it == 1)
+                renderContent()
+            }
+        }
+        addRow("目标语言", settings.languages[settings.language]) {
+            appChoiceSheet("目标语言", settings.languages.map { it to null }, settings.language) {
+                settings.language(it)
+                renderContent()
+            }
+        }
+        if (settings.openAI) {
+            addRow("API 地址", settings.base) {
+                appInputDialog("API 地址（更改后清除密钥）", settings.base, "https://api.openai.com/v1") {
+                    if (!settings.changeBase(it)) toast("请输入有效的 HTTPS 地址")
+                    renderContent()
+                }
+            }
+            addRow("API 密钥", if (settings.key.isEmpty()) "未设置" else "已设置") {
+                appInputDialog("API 密钥", hint = "留空保存可清除密钥", password = true) {
+                    settings.key(it.trim())
+                    renderContent()
+                }
+            }
+            addRow("模型", settings.model) {
+                appInputDialog("模型", settings.model, "模型 ID") {
+                    if (it.isBlank()) toast("请输入模型 ID") else settings.model(it.trim())
+                    renderContent()
+                }
+            }
+        }
+        content.addView(appSettingNote("点击翻译时，网页文字会发送至所选服务，包括无痕页面。再次点击可恢复原文。"))
+    }
+
     private fun renderReader() {
         addRow("字体大小", "${prefs.readerFont} sp") { chooseReaderFont() }
         addRow("开启阅读模式需要二次确认", onOff(prefs.readerConfirm)) {
@@ -900,13 +944,6 @@ class SettingsActivity : Activity() {
             renderContent()
             toastToggle("允许调试网页", privacy.webDebug)
         }
-        if (PrivacySettingsStore.predictiveBackSupported(this)) {
-            addRow("禁用预测返回手势", onOff(privacy.disablePredictiveBack)) {
-                privacy.disablePredictiveBack = !privacy.disablePredictiveBack
-                renderContent()
-                toastToggle("禁用预测返回手势", privacy.disablePredictiveBack)
-            }
-        }
         addRow("禁用 Custom Tabs", "${onOff(privacy.disableCustomTabs)} · 跳过第三方应用通过 Custom Tabs 打开链接时的中转页") {
             privacy.disableCustomTabs = !privacy.disableCustomTabs
             renderContent()
@@ -1005,19 +1042,19 @@ class SettingsActivity : Activity() {
                 title = "Vela",
                 message = "Vela 1.0.0\n\n" +
                     "一款轻量的 Android 浏览器。\n\n" +
-                    "基于 Kotlin 与系统 WebView 构建，无第三方运行时依赖，设置与数据仅保存在本机。",
+                    "基于 Kotlin 与系统 WebView 构建，设置保存在本机。",
                 positive = "知道了"
             )
         }
         MiniGame.entries.forEach { game ->
             addRow(game.title, "离线小游戏") { showGame(game) }
         }
-        addRow("开源许可", "Kotlin · Android SDK · 过滤规则") {
+        addRow("开源许可", "GPL-3.0 · Read Frog · ZXing") {
             appAlert(
                 title = "开源许可",
-                message = "Vela 使用 Kotlin 与 Android SDK 构建。\n\n" +
+                message = "Vela 采用 GNU GPL v3。网页翻译改编自 Read Frog（GPL v3），二维码功能使用 ZXing Core（Apache 2.0）。\n\n" +
                     "广告过滤规则来自公开的 Adblock Plus 规则列表，用户可自行管理订阅。\n\n" +
-                    "其余代码为独立实现。",
+                    "https://github.com/mengxi-ream/read-frog",
                 positive = "知道了"
             )
         }
@@ -1308,9 +1345,8 @@ class SettingsActivity : Activity() {
         s.settingRow("浏览历史", "${library.history.size} 条记录") {
             s.dismiss()
             confirm("清除浏览历史", "确定清除全部浏览历史吗？", "清除") {
-                library.clearHistory()
+                if (library.clearHistory()) toast("浏览历史已清除")
                 renderContent()
-                toast("浏览历史已清除")
             }
         }
         s.settingRow("Cookies 与网站数据", "Cookies、本地存储、表单与 HTTP 认证") {
@@ -1336,11 +1372,11 @@ class SettingsActivity : Activity() {
                 "将清除浏览历史、Cookies、缓存与网站存储。收藏夹、书签、脚本和下载文件会保留。",
                 "清除"
             ) {
-                library.clearHistory()
+                val cleared = library.clearHistory()
                 clearCookiesAndSiteData()
                 clearCache()
                 renderContent()
-                toast("浏览数据已清除")
+                if (cleared) toast("浏览数据已清除")
             }
         }
         s.settingRow("恢复默认设置", "重置全部设置、网站设定与过滤规则") {
@@ -1585,75 +1621,8 @@ class SettingsActivity : Activity() {
         if (trimmed.startsWith("{")) {
             try {
                 val o = JSONObject(trimmed)
-                var bookmarks = 0
-                var history = 0
+                val (bookmarks, history) = library.importBackup(o)
                 var scriptCount = 0
-                val bs = o.optJSONArray("bookmarks") ?: JSONArray()
-                val exportedFavorites = o.optJSONArray("favorites")
-                fun importFavorite(b: JSONObject, index: Int) {
-                    val url = b.optString("url")
-                    if (!UrlTools.isHttp(url)) return
-                    val title = b.optString("title").ifBlank { url }
-                    val existing = library.findFavorite(url)
-                    if (existing == null) {
-                        val now = System.currentTimeMillis()
-                        library.homeFavorites.add(0, Bookmark(
-                            now + index, title, url, "root", true,
-                            b.optLong("created", now), now
-                        ))
-                        bookmarks++
-                    } else if (title.isNotBlank() && existing.title != title) {
-                        existing.title = title
-                        existing.updated = System.currentTimeMillis()
-                        bookmarks++
-                    }
-                }
-                for (i in 0 until bs.length()) {
-                    val b = bs.getJSONObject(i)
-                    val url = b.optString("url")
-                    if (!UrlTools.isHttp(url)) continue
-                    val existing = library.findBookmark(url)
-                    if (existing == null) {
-                        library.bookmarks.add(
-                            0,
-                            Bookmark(
-                                System.currentTimeMillis() + i,
-                                b.optString("title").ifBlank { url },
-                                url,
-                                "root",
-                                false,
-                                b.optLong("created", System.currentTimeMillis()),
-                                System.currentTimeMillis()
-                            )
-                        )
-                        bookmarks++
-                    }
-                    // Backups made before favorites were split encoded them as bookmark.favorite.
-                    if (exportedFavorites == null && b.optBoolean("favorite", false)) importFavorite(b, i)
-                }
-                if (exportedFavorites != null) {
-                    for (i in 0 until exportedFavorites.length()) importFavorite(exportedFavorites.getJSONObject(i), i)
-                }
-                if (bookmarks > 0) library.saveBookmarks()
-                val hs = o.optJSONArray("history") ?: JSONArray()
-                for (i in 0 until hs.length()) {
-                    val h = hs.getJSONObject(i)
-                    val url = h.optString("url")
-                    if (!UrlTools.isHttp(url)) continue
-                    val title = h.optString("title")
-                    if (library.history.none { it.url == url }) {
-                        library.history.add(
-                            HistoryEntryLike(
-                                System.currentTimeMillis() + i,
-                                url,
-                                title,
-                                h.optLong("time", System.currentTimeMillis())
-                            )
-                        )
-                        history++
-                    }
-                }
-                library.saveHistory()
                 val sh = o.optJSONArray("searchHistory")
                 if (sh != null) {
                     val merged = prefs.searchHistory.toMutableList()
@@ -1696,7 +1665,8 @@ class SettingsActivity : Activity() {
                 recreate()
                 return
             } catch (e: Exception) {
-                // fall through to HTML import
+                toast("导入失败")
+                return
             }
         }
         val count = library.importBookmarksHtml(text)
@@ -1707,9 +1677,6 @@ class SettingsActivity : Activity() {
             toast("导入失败：未识别到书签")
         }
     }
-
-    private fun HistoryEntryLike(id: Long, url: String, title: String, time: Long): com.vela.browser.data.HistoryEntry =
-        com.vela.browser.data.HistoryEntry(id, url, title.ifBlank { url }, time, 1)
 
     private fun exportData(): String {
         val o = JSONObject()

@@ -15,6 +15,14 @@
 - 语音朗读、视频手势、键盘快捷键与快捷菜单定制
 - 二维码扫描（相机 / 相册 / 长按图片识别）与链接二维码生成
 
+## 网页翻译
+
+在菜单或工具箱中点击「翻译」，默认在原位置用译文替换原文。点击「原文」即可停止翻译并恢复原文。在「设置 → 通用 → 网页翻译 → 翻译模式」中可选「双语对照」，下次翻译时会在原段落下方显示译文。默认使用微软翻译，目标语言跟随系统。
+
+在「设置 → 通用 → 网页翻译」切换到 OpenAI 兼容接口，填写 API 地址（如 `https://api.openai.com/v1`）、密钥和模型 ID。使用 Chat Completions，模型需要能按要求返回 JSON 字符串数组。仅本机回环地址允许 HTTP。修改地址会清除原密钥。
+
+翻译需要网页启用 JavaScript。每次只处理点击时主文档中最多 500 个文本片段、约 6 万字符，跳过表单、可编辑区和代码块。无痕模式下主动翻译也会把文字发送至所选服务。密钥保存在应用私有偏好设置中，不随数据导出。
+
 ## 环境要求
 
 - JDK 17 或更高版本
@@ -90,7 +98,9 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 │       ├── java/com/vela/browser/
 │       │   ├── MainActivity.kt    浏览器主界面与生命周期协调
 │       │   ├── tabs/
-│       │   │   ├── BrowserTab.kt  WebView 标签与页面回调
+│       │   │   ├── BrowserTab.kt  单页 WebView 与页面回调
+│       │   │   ├── TabHistory.kt  标签记录、历史项与按需恢复
+│       │   │   ├── HistoryPolicy.kt 历史实例释放与会话保存范围
 │       │   │   ├── TabManager.kt  标签集合、选择与关闭
 │       │   │   └── TabSessionStore.kt 标签会话持久化
 │       │   ├── privacy/
@@ -124,19 +134,26 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 │       │   ├── KeyboardShortcuts.kt / Motion.kt
 │       │   ├── MenuCustomize.kt / MenuConfigStore.kt
 │       │   ├── Theme.kt / WelcomeActivity.kt
-│       │   ├── Tts.kt / Userscripts.kt
-│       │   └── data/              Prefs、Library、AdBlocker、DownloadStore 等
+│       │   ├── Tts.kt / Userscripts.kt / Translation.kt
+│       │   └── data/              VelaDatabase、Library、DownloadStore、Prefs、AdBlocker 等
 │       └── res/                   drawable、anim、mipmap、values
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── README.md
 ```
 
-当前包含 59 个 Kotlin 文件、约 2.0 万行 Kotlin 代码、155 个 drawable 与 6 个动画资源。
+当前包含 62 个 Kotlin 文件、约 2.0 万行 Kotlin 代码、155 个 drawable 与 6 个动画资源。
 
 ## 说明
 
 - 首次安装时书签、历史和下载列表为空。
+- 书签、文件夹、主页收藏、浏览历史和下载记录存储在本地 SQLite 数据库 `vela.db`。升级后首次打开数据库时自动迁移旧数据，提交成功后清理对应的旧偏好项。标签页会话和设置沿用原有存储方式。
 - 设置与浏览数据默认保存在应用私有目录，卸载或清除应用数据后移除。
 - 广告过滤规则支持 Adblock Plus 语法及远程订阅。
 - 主页背景图片与自定义 Logo 保存在应用私有目录。
+
+## 许可证
+
+Vela 采用 [GNU GPL v3.0](LICENSE)（GPL-3.0-only）。第三方组件和过滤规则保留各自的许可。
+
+网页翻译基于 [Read Frog 及其贡献者的工作](https://github.com/mengxi-ream/read-frog/tree/942120146517ebf49212548a4f21d89fca3ab81f)（GPL v3）。`assets/translate.js` 简化了 DOM 遍历和段落划分，`Translation.kt` 参照其使用的 `@read-frog/providers` 0.8.1 实现微软翻译请求，并为 Android WebView 实现分批调用和译文恢复。
