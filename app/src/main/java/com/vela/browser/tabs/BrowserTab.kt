@@ -101,6 +101,28 @@ class BrowserWebView(context: Activity) : WebView(context) {
     var owner: BrowserTab? = null
     var swipeGesture: WebSwipeGesture? = null
 
+    var layoutZoom = 100
+        set(value) {
+            if (field == value) return
+            field = value
+            pivotX = 0f
+            pivotY = 0f
+            scaleX = value / 100f
+            scaleY = scaleX
+            requestLayout()
+        }
+
+    // Give Chromium an inversely sized viewport so responsive layouts reflow.
+    // The view transform then fills the container and maps touches back to that viewport.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        fun viewport(spec: Int): Int {
+            if (layoutZoom == 100 || MeasureSpec.getMode(spec) != MeasureSpec.EXACTLY) return spec
+            val size = (MeasureSpec.getSize(spec) * 100 + layoutZoom - 1) / layoutZoom
+            return MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+        }
+        super.onMeasure(viewport(widthMeasureSpec), viewport(heightMeasureSpec))
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) owner?.changed()
         val gesture = swipeGesture
@@ -318,6 +340,12 @@ internal class BrowserPage(private val tab: BrowserTab) {
     fun effectiveAdblock(urlHint: String? = null): Boolean =
         siteConfigs.effectiveAdblock(hostOf(urlHint))
 
+    fun applyLayoutZoom(target: String = url) {
+        webView.layoutZoom = if (!isErrorPage && !readerMode && !internalPage && UrlTools.isHttp(target)) {
+            siteConfigs.effectiveLayoutZoom(UrlTools.host(target))
+        } else 100
+    }
+
     fun applySettings(urlHint: String? = null) {
         val s = webView.settings
         val js = effectiveJs(urlHint)
@@ -325,6 +353,7 @@ internal class BrowserPage(private val tab: BrowserTab) {
         val images = effectiveImages(urlHint)
         s.loadsImagesAutomatically = images
         s.blockNetworkImage = !images
+        applyLayoutZoom(urlHint ?: url)
         s.textZoom = effectiveTextZoom(urlHint)
         s.userAgentString = effectiveUa(urlHint)
         s.javaScriptCanOpenWindowsAutomatically = true
@@ -414,6 +443,7 @@ internal class BrowserPage(private val tab: BrowserTab) {
         suppressedStart = true
         loading = true
         progress = 0
+        webView.layoutZoom = 100
         try { webView.loadDataWithBaseURL(baseUrl, html, "text/html", "utf-8", null) } catch (_: Exception) { }
         if (active) host.onTabUpdated(tab)
     }
@@ -596,6 +626,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
         internalPage = false
         suppressedStart = true
         val html = PageScripts.errorPageHtml(failedUrl, code, description, activity.isDarkTheme())
+        webView.layoutZoom = 100
         try { webView.loadDataWithBaseURL(failedUrl, html, "text/html", "utf-8", null) } catch (_: Exception) { }
         if (active) host.onTabUpdated(tab)
     }
@@ -704,7 +735,10 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
                 return
             }
             if (!readerMode && pageUrl != null && !pageUrl.startsWith("data:")) {
-                if (!pageUrl.startsWith("about:")) url = pageUrl
+                if (!pageUrl.startsWith("about:") && url != pageUrl) {
+                    url = pageUrl
+                    applyLayoutZoom()
+                }
                 if (title.isBlank()) title = view?.title ?: UrlTools.displayName("", url)
             }
             updateNavigation()
@@ -794,6 +828,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             if (!newUrl.isNullOrBlank() && newUrl != "about:blank" && newUrl != url) {
                 tab.changed()
                 url = newUrl
+                applyLayoutZoom()
                 if (active) host.onTabUpdated(tab)
             }
             updateNavigation()

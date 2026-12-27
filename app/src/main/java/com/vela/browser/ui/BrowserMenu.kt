@@ -74,6 +74,9 @@ class BrowserMenu(private val activity: MainActivity) {
             27 -> AppMenuVisual(R.drawable.ic_ui_menu_scripts, "脚本")
             28 -> if (prefs.adblockEnabled) AppMenuVisual(R.drawable.ic_ui_menu_adblock, "关闭拦截", true) else AppMenuVisual(R.drawable.ic_ui_menu_adblock, "广告拦截")
             29 -> item(R.drawable.ic_ui_menu_font_size, "字体大小")
+            AppMenuCatalog.LAYOUT_ZOOM_ID -> AppMenuVisual(
+                R.drawable.ic_ui_menu_layout_zoom, "布局缩放", enabled = tab?.layoutZoomHost() != null
+            )
             30 -> AppMenuVisual(R.drawable.ic_ui_menu_rotation, "屏幕方向")
             31 -> AppMenuVisual(R.drawable.ic_ui_menu_clear_data, "清除数据")
             32 -> AppMenuVisual(R.drawable.ic_ui_menu_print, "打印/PDF")
@@ -357,6 +360,7 @@ class BrowserMenu(private val activity: MainActivity) {
             27 -> activity.startActivity(Intent(activity, ScriptsActivity::class.java))
             28 -> toggleAdblockForCurrent()
             29 -> chooseFontSizeForCurrent()
+            AppMenuCatalog.LAYOUT_ZOOM_ID -> showLayoutZoom()
             30 -> chooseOrientation()
             31 -> activity.privacyPolicy.confirmClearBrowsingData()
             32 -> printPage()
@@ -508,6 +512,37 @@ class BrowserMenu(private val activity: MainActivity) {
         } catch (e: Exception) { activity.toast("无法添加到桌面：${e.localizedMessage ?: ""}") }
     }
 
+    private fun BrowserTab.layoutZoomHost(): String? {
+        if (isHome || readerMode || internalPage || isErrorPage || !UrlTools.isHttp(url)) return null
+        return UrlTools.host(url).takeIf { it.isNotEmpty() }
+    }
+
+    private fun showLayoutZoom() {
+        val host = activity.current?.layoutZoomHost() ?: return activity.toast("请先打开网页")
+        val store = activity.prefs.siteConfigs
+        val config = store.get(host) ?: SiteConfig()
+        activity.showLayoutZoomSheet(
+            host, store.effectiveLayoutZoom(host),
+            confirmEnable = !config.isEnabled() && !config.appEmpty(),
+            preview = { value ->
+                activity.current?.takeIf { it.layoutZoomHost() == host }?.page?.webView?.layoutZoom = value
+            }
+        ) { value ->
+            val current = store.get(host) ?: SiteConfig()
+            val enablingOverrides = !current.isEnabled() && !current.appEmpty()
+            current.layoutZoom = value
+            current.setEnabled(true)
+            // Zoom alone takes effect live, without triggering a reload on resume.
+            store.put(host, current, bump = enablingOverrides)
+            for (other in activity.tabs) {
+                if (other.page != null && other.layoutZoomHost() == host) {
+                    if (enablingOverrides) other.applySettings(other.url)
+                    else other.page?.applyLayoutZoom()
+                }
+            }
+        }
+    }
+
     private fun showToolsSheet() {
         val s = activity.showSheet("工具箱")
         val pal = s.pal
@@ -515,6 +550,7 @@ class BrowserMenu(private val activity: MainActivity) {
             s.body.addView(activity.rowView(activity.iconCircle(icon, 38, pal.text, pal.chip, 20), label, sub, activity.chevron(pal), RowOpts(onClick = { s.dismiss(); action() })),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
+        add(R.drawable.ic_ui_menu_layout_zoom, "布局缩放") { showLayoutZoom() }
         add(R.drawable.ic_headphones, if (activity.ttsBar.visibility == View.VISIBLE) "停止朗读" else "朗读网页") { activity.startOrStopTts() }
         add(R.drawable.ic_phone, "屏幕方向", "自动 / 竖屏 / 横屏") { chooseOrientation() }
         add(R.drawable.ic_info, "页面信息") { activity.current?.takeIf { !it.isHome }?.requestPageInfo { json -> activity.onPageInfo(json) } ?: activity.toast("请先打开网页") }

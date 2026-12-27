@@ -101,6 +101,13 @@ class SiteConfigActivity : Activity() {
         }
 
         addSection("内容")
+        addRow("布局缩放", "${cfg.layoutZoom}%") {
+            showLayoutZoomSheet(host, cfg.layoutZoom) { value ->
+                cfg.layoutZoom = value
+                commit()
+                render()
+            }
+        }
         addRow("字体大小", textSizeSummary()) { showTextSizeDialog() }
         addRow("浏览器标识", uaSummary()) { showUaDialog() }
         addRow("电脑模式", onOff(cfg.boolValue(SiteConfig.DESKTOP, prefs.desktopDefault), !cfg.override(SiteConfig.DESKTOP))) { showDesktopDialog() }

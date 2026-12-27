@@ -251,15 +251,19 @@ class WebSwipeGesture(
     fun draw(canvas: Canvas) {
         if (alpha <= 0f || state == STATE_IDLE || state == STATE_DETECTING) return
         if (direction == 0 || webView.width <= 0) return
+        // Drag offsets are in screen pixels even when the page is zoomed.
+        val scale = webView.scaleX
+        val save = canvas.save()
+        canvas.scale(1f / scale, 1f / scale)
         val left = if (direction == DIR_BACK) {
             // Indicator is 72dp wide; at offset=-10dp it peeks 46dp in from the left, and it
             // moves right by 0.8 * finger movement (same 0.8 factor as GestureTouchEvent.o()).
             offset - edgeOffset - indicatorW
         } else {
             // Mirrored: starts 10px past the right edge and slides in from the right.
-            webView.width + edgeOffset + offset
+            webView.width * scale + edgeOffset + offset
         }
-        val top = (webView.height - indicatorH) / 2f
+        val top = (webView.height * scale - indicatorH) / 2f
         pillRect.set(left, top, left + indicatorW, top + indicatorH)
         val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
         pillPaint.alpha = a
@@ -282,5 +286,6 @@ class WebSwipeGesture(
             arrowPath.lineTo(cx - wing, cy + half)
         }
         canvas.drawPath(arrowPath, arrowPaint)
+        canvas.restoreToCount(save)
     }
 }

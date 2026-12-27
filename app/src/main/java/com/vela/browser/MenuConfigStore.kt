@@ -10,15 +10,16 @@ data class AppContextMenuItem(val id: Int, val title: String, val icon: Int, val
 object AppMenuCatalog {
      
     const val SETTINGS_ID = 10
+    const val LAYOUT_ZOOM_ID = 42
 
     val DEFAULT_DISPLAYED: IntArray = intArrayOf(
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-        25, 34, 33, 39, 30, 28, 23, 29, 31, 35
+        LAYOUT_ZOOM_ID, 25, 34, 33, 39, 30, 28, 23, 29, 31, 35
     )
 
     val ALL_IDS: List<Int> = listOf(
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-        24, 25, 26, 23, 27, 28, 29, 30, 31, 32, 33, 40, 34, 35, 36, 37, 38, 39, 41
+        24, 25, 26, 23, 27, 28, 29, LAYOUT_ZOOM_ID, 30, 31, 32, 33, 40, 34, 35, 36, 37, 38, 39, 41
     )
 
     val items: List<AppMenuEntry> = listOf(
@@ -48,6 +49,7 @@ object AppMenuCatalog {
         AppMenuEntry(27, "脚本", R.drawable.ic_ui_menu_scripts),
         AppMenuEntry(28, "广告拦截", R.drawable.ic_ui_menu_adblock),
         AppMenuEntry(29, "字体大小", R.drawable.ic_ui_menu_font_size),
+        AppMenuEntry(LAYOUT_ZOOM_ID, "布局缩放", R.drawable.ic_ui_menu_layout_zoom),
         AppMenuEntry(30, "屏幕方向", R.drawable.ic_ui_menu_rotation),
         AppMenuEntry(31, "清除数据", R.drawable.ic_ui_menu_clear_data),
         AppMenuEntry(32, "打印/PDF", R.drawable.ic_ui_menu_print),
@@ -105,7 +107,12 @@ class MenuConfigStore(context: Context) {
      
     fun displayedMenus(): IntArray {
         val raw = sp.getString(KEY_DISPLAYED, null) ?: return AppMenuCatalog.DEFAULT_DISPLAYED.copyOf()
-        return parseIntArray(raw)
+        val ids = parseIntArray(raw)
+        val zoom = AppMenuCatalog.LAYOUT_ZOOM_ID
+        // Older customized menus have no entry on either side. Respect explicit hiding.
+        if (zoom in ids || zoom in hiddenMenus()) return ids
+        val font = ids.indexOf(29)
+        return ids.toMutableList().apply { add(if (font >= 0) font + 1 else size, zoom) }.toIntArray()
     }
 
     fun hiddenMenus(): IntArray {

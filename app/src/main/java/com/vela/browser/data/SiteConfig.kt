@@ -12,9 +12,11 @@ data class SiteConfig(
     var flags: Int = 0,
     var textSize: Int = 0,
     var night: Int? = null,
-    var readerConfirm: Boolean? = null
+    var readerConfirm: Boolean? = null,
+    var layoutZoom: Int = 100
 ) {
     companion object {
+        val LAYOUT_ZOOM_RANGE = 50..200 step 5
         const val DEFAULT_UA = -1000
         const val CUSTOM_UA = -999
 
@@ -55,6 +57,7 @@ data class SiteConfig(
             c.enabledFlags = o.optInt("enabled", 0)
             c.flags = o.optInt("flags", 0)
             c.textSize = o.optInt("textSize", 0).let { if (it <= 0) 0 else it }
+            c.layoutZoom = o.optInt("layoutZoom", 100).takeIf { it in LAYOUT_ZOOM_RANGE } ?: 100
             c.night = if (o.has("night") && !o.isNull("night")) o.optInt("night") else null
             c.readerConfirm = if (o.has("readerConfirm") && !o.isNull("readerConfirm")) o.optBoolean("readerConfirm") else null
             return c
@@ -66,6 +69,7 @@ data class SiteConfig(
             if (c.uaChoice != DEFAULT_UA) o.put("uaChoice", c.uaChoice)
             if (c.enabledFlags != 0) o.put("enabled", c.enabledFlags)
             if (c.textSize != 0) o.put("textSize", c.textSize)
+            if (c.layoutZoom != 100) o.put("layoutZoom", c.layoutZoom)
             o.put("flags", c.flags)
             c.night?.let { o.put("night", it) }
             c.readerConfirm?.let { o.put("readerConfirm", it) }
@@ -175,7 +179,7 @@ data class SiteConfig(
 
     fun appEmpty(): Boolean =
         customUa.isNullOrEmpty() && uaChoice == DEFAULT_UA &&
-            (enabledFlags ushr 1) == 0 && (flags ushr 1) == 0 && textSize == 0
+            (enabledFlags ushr 1) == 0 && (flags ushr 1) == 0 && textSize == 0 && layoutZoom == 100
 
     fun isEmpty(): Boolean = appEmpty() && night == null && readerConfirm == null
 
@@ -213,6 +217,7 @@ data class SiteConfig(
         if (override(JAVASCRIPT)) parts.add(if (flagValue(JAVASCRIPT)) "JavaScript 开" else "JavaScript 关")
         if (override(IMAGES)) parts.add(if (flagValue(IMAGES)) "图片开" else "图片关")
         if (override(ADBLOCK)) parts.add(if (flagValue(ADBLOCK)) "广告拦截开" else "广告拦截关")
+        if (layoutZoom != 100) parts.add("布局缩放 $layoutZoom%")
         if (textSize > 0) parts.add("字号 $textSize%")
         if (uaChoice == CUSTOM_UA) parts.add("自定义 UA")
         else if (uaChoice != DEFAULT_UA) parts.add("UA " + uaLabel(uaChoice))
@@ -296,12 +301,12 @@ class SiteConfigStore(private val context: Context, val prefs: Prefs) {
     fun hosts(): List<String> = all().keys.sorted()
 
     @Synchronized
-    fun put(host: String, config: SiteConfig?) {
+    fun put(host: String, config: SiteConfig?, bump: Boolean = true) {
         val h = SiteConfig.normalizeHost(host)
         if (h.isEmpty()) return
         val all = read()
         if (config == null || config.isEmpty()) all.remove(h) else all.put(h, SiteConfig.encode(config))
-        write(all)
+        write(all, bump)
     }
 
     @Synchronized
@@ -366,6 +371,8 @@ class SiteConfigStore(private val context: Context, val prefs: Prefs) {
         val wifiOnly = prefs.hideImagesOnlyWifi
         return globalAllowed && (!wifiOnly || onWifi)
     }
+
+    fun effectiveLayoutZoom(host: String): Int = active(host)?.layoutZoom ?: 100
 
     fun effectiveTextZoom(host: String): Int =
         (active(host)?.textZoom(prefs.textZoom) ?: prefs.textZoom).coerceIn(50, 200)
