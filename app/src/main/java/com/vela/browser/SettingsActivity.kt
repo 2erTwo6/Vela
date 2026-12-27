@@ -579,6 +579,7 @@ class SettingsActivity : Activity() {
         }
         // 关于
         item("关于 Vela", "关于", PAGE_ABOUT)
+        MiniGame.entries.forEach { item(it.title, "关于", PAGE_ABOUT) }
         item("开源许可", "关于", PAGE_ABOUT)
         return out
     }
@@ -1007,6 +1008,9 @@ class SettingsActivity : Activity() {
                     "基于 Kotlin 与系统 WebView 构建，无第三方运行时依赖，设置与数据仅保存在本机。",
                 positive = "知道了"
             )
+        }
+        MiniGame.entries.forEach { game ->
+            addRow(game.title, "离线小游戏") { showGame(game) }
         }
         addRow("开源许可", "Kotlin · Android SDK · 过滤规则") {
             appAlert(

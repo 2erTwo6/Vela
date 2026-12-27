@@ -125,25 +125,59 @@ report();
 }catch(e){}})()"""
 
     fun errorPageHtml(url: String, code: String, description: String, dark: Boolean): String {
-        val bg = if (dark) "#121212" else "#ffffff"
-        val fg = if (dark) "#ececec" else "#1a1a1a"
-        val mute = if (dark) "#9a9aa0" else "#7c7c82"
-        val u = url.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        val d = description.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        return """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        fun escape(value: String) = android.text.TextUtils.htmlEncode(value)
+        val site = escape(android.net.Uri.parse(url).host.orEmpty().take(80))
+        val advice = when {
+            code == "HTTP 404" -> "请检查网址，页面可能已被移动或删除。"
+            code == "HTTP 403" -> "网站拒绝了访问，请确认你有权限查看此页面。"
+            code.startsWith("HTTP 5") -> "服务器暂时无法处理请求，请稍后重试。"
+            code.startsWith("HTTP") -> "请检查网址，或稍后再试。"
+            "ERR_CONNECTION_CLOSED" in description -> "连接已断开，请检查网络后重试。"
+            "ERR_TIMED_OUT" in description -> "连接超时，请检查网络或稍后再试。"
+            else -> "请检查网络连接和网址，然后重试。"
+        }
+        return """<!DOCTYPE html><html lang="zh-CN" class="${if (dark) "dark" else ""}"><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>网页加载失败</title>
 <style>
-body{margin:0;padding:48px 28px;background:$bg;color:$fg;font-family:system-ui,-apple-system,sans-serif;line-height:1.55}
-.badge{display:inline-block;font-size:13px;color:$mute;border:1px solid $mute;border-radius:20px;padding:3px 12px;margin-bottom:18px}
-h1{font-size:22px;margin:0 0 10px;font-weight:600}
-p{color:$mute;font-size:14px;word-break:break-all;margin:6px 0}
-button{margin-top:26px;background:#00A5F6;color:#fff;border:0;border-radius:22px;padding:11px 28px;font-size:15px}
-a{color:#00A5F6;display:inline-block;margin-left:18px;text-decoration:none;font-size:15px}
-</style></head><body>
-<div class="badge">$code</div>
-<h1>网页加载失败</h1>
-<p>$d</p>
-<p>$u</p>
-<button onclick="Vela.retry()">重新加载</button><a href="vela://home">返回主页</a>
-</body></html>"""
+:root{--bg:#fff;--ink:#172943;--muted:#5a6b80;--soft:#f2f6fc;--blue:#275eb4;--sky:#dfedff;--mint:#d4f4e9;--green:#127359}
+.dark{color-scheme:dark;--bg:#121212;--ink:#eef3fd;--muted:#adb9cd;--soft:#202631;--blue:#a2c8ff;--sky:#263c5b;--mint:#153f39;--green:#82e3c4}
+body{background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif;margin:0;text-align:center}
+main{max-width:420px;padding:7vh 6vw 32px;margin:auto}
+.art{display:block;width:190px;height:16vh;max-height:132px;margin:auto;color:var(--sky)}
+h1{margin:18px 0 6px;font-size:23px}
+p,details{color:var(--muted);margin:0;overflow-wrap:anywhere}
+summary{padding:10px 0;cursor:pointer;font-size:13px}
+details div{background:var(--soft);padding:12px;border-radius:14px;text-align:left;font-size:12px;word-break:break-all}
+nav{display:flex;margin:14px -5px 0}
+a{flex:1;display:flex;align-items:center;justify-content:center;background:var(--soft);border-radius:16px;text-decoration:none;
+color:var(--blue);min-height:48px;font-weight:600;margin:0 5px;font-size:15px}
+a:active{opacity:.7}
+.primary{background:#3265bc;color:white}
+h2{margin:38px 0 0;font-size:14px;text-align:left;color:var(--muted);font-weight:500}
+.games a{min-height:74px;color:var(--ink)}
+.games svg{width:40px;height:40px;margin-right:9px;border-radius:13px;color:var(--green);background:var(--mint)}
+.games a+a svg{background:var(--sky);color:var(--blue)}
+@media(max-height:500px){main{padding-top:12px}.art{display:none}h2{margin-top:18px}}
+</style></head><body><main>
+<svg class="art" viewBox="0 0 190 132" aria-hidden="true">
+<circle cx="94" cy="67" r="59" fill="currentColor"/>
+<circle cx="132" cy="36" r="13" fill="#ffbd5a"/>
+<path d="M34 57h22m-12-8h20m71 15h21" stroke="#93b8e9" stroke-width="4" stroke-linecap="round"/>
+<path d="M91 23L52 84h39Z" fill="#4986e3"/><path d="M97 38v46h32Z" fill="#78bdf7"/>
+<path d="M47 90h94l-16 17H63Z" fill="#254e96"/>
+<path d="M21 105q12-7 24 0t24 0 24 0 24 0 24 0 24 0M62 117q10-5 20 0t20 0 20 0" stroke="#56b5de" stroke-width="5" fill="none" stroke-linecap="round"/>
+</svg>
+<h1>无法打开网页</h1><p>$advice</p>
+<details><summary>$site · 错误详情</summary><div>${escape(code)} · ${escape(description)}<br>${escape(url)}</div></details>
+<nav><a class="primary" href="vela://error/retry">重新加载</a><a href="vela://home">返回主页</a></nav>
+<h2>离线小游戏</h2>
+<nav class="games">
+<a href="vela://error/mines"><svg viewBox="0 0 40 40" aria-hidden="true">
+<path d="M14 30V10l14 6-14 6m-5 8h12" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" fill="currentColor"/></svg>扫雷</a>
+<a href="vela://error/merge"><svg viewBox="0 0 40 40" fill="currentColor" aria-hidden="true">
+<rect x="9" y="9" width="10" height="10" rx="3"/><rect x="21" y="9" width="10" height="10" rx="3" opacity=".4"/>
+<rect x="9" y="21" width="10" height="10" rx="3" opacity=".6"/><rect x="21" y="21" width="10" height="10" rx="3"/></svg>2048</a>
+</nav></main></body></html>"""
     }
 }

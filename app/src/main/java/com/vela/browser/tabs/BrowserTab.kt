@@ -543,6 +543,16 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
     inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val u = request?.url?.toString() ?: return false
+            if (u.startsWith("vela://error/")) {
+                if (!destroyed && isErrorPage && request.isForMainFrame && request.hasGesture()) {
+                    when (u) {
+                        "vela://error/retry" -> host.onRetry(this@BrowserTab)
+                        "vela://error/mines" -> activity.showGame(MiniGame.MINES)
+                        "vela://error/merge" -> activity.showGame(MiniGame.MERGE)
+                    }
+                }
+                return true
+            }
             val http = u.startsWith("http://", true) || u.startsWith("https://", true)
             if (http && request.isForMainFrame && !request.hasGesture()) {
                 val from = UrlTools.host(url)
