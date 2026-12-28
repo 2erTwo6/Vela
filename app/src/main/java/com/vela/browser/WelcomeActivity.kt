@@ -170,7 +170,7 @@ class WelcomeActivity : Activity() {
 
     private fun agree() {
         prefs.welcomeAgreed = true
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(Intent(this, MainActivity::class.java).apply { copyWebRequest(this@WelcomeActivity.intent) })
         finish()
     }
 
@@ -232,4 +232,20 @@ class WelcomeActivity : Activity() {
             disagree()
         }
     }
+}
+
+// Keep the temporary read grant alive across both hops of first-run onboarding.
+internal fun Intent.copyWebRequest(source: Intent) {
+    if (source.action != Intent.ACTION_VIEW) return
+    val uri = source.data ?: return
+    when (uri.scheme) {
+        "http", "https" -> data = uri
+        "content" -> {
+            if (source.type != "text/html" && source.type != "application/xhtml+xml") return
+            setDataAndType(uri, source.type)
+            addFlags(source.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        else -> return
+    }
+    action = Intent.ACTION_VIEW
 }

@@ -140,7 +140,7 @@ class MainActivity : Activity(), BrowserHost {
 
         // Keep that exact entry order so a fresh install never flashes the homepage.
         if (!prefs.welcomeAgreed) {
-            startActivity(Intent(this, WelcomeActivity::class.java))
+            startActivity(Intent(this, WelcomeActivity::class.java).apply { copyWebRequest(this@MainActivity.intent) })
             finish()
             return
         }
