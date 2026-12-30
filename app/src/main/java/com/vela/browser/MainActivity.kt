@@ -127,6 +127,7 @@ class MainActivity : Activity(), BrowserHost {
         internal const val REQ_STORAGE = 102
         internal const val REQ_MEDIA = 103
         internal const val REQ_SCAN = 104
+        internal const val REQ_LOCAL_NETWORK = 105
     }
 
     // =====================================================================================
@@ -941,11 +942,15 @@ class MainActivity : Activity(), BrowserHost {
         privacyPolicy.onPermissionRequest(tab, request)
     }
 
+    override fun requestLocalNetwork(tab: BrowserTab, onResult: (Boolean) -> Unit) {
+        privacyPolicy.requestLocalNetwork(tab, onResult)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_STORAGE) {
             downloadController.onRequestPermissionsResult(requestCode, grantResults)
-        } else if (requestCode == REQ_MEDIA) {
+        } else if (requestCode == REQ_MEDIA || requestCode == REQ_LOCAL_NETWORK) {
             privacyPolicy.onRequestPermissionsResult(requestCode, grantResults)
         }
     }

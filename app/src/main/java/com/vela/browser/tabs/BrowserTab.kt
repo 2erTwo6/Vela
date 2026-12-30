@@ -5,9 +5,12 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.net.InetAddresses
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -89,6 +92,7 @@ interface BrowserHost {
     fun onInternalUrl(tab: BrowserTab, url: String): Boolean
     fun onFileChooser(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams)
     fun onPermissionRequest(tab: BrowserTab, request: PermissionRequest)
+    fun requestLocalNetwork(tab: BrowserTab, onResult: (Boolean) -> Unit)
     fun onFindResult(tab: BrowserTab, active: Int, matches: Int)
     fun onRetry(tab: BrowserTab)
     fun onOpenTabFromJs(url: String)
@@ -403,6 +407,21 @@ internal class BrowserPage(private val tab: BrowserTab) {
         canGoForward = webView.canGoForward()
     }
 
+    private fun needsLocalNetworkPermission(target: String, blocked: Boolean = false): Boolean {
+        if (Build.VERSION.SDK_INT < 37 || !UrlTools.isHttp(target)) return false
+        if (!blocked) {
+            // Only inspect literal addresses and mDNS names. Never resolve DNS on the UI thread.
+            val name = UrlTools.rawHost(target).trimEnd('.').removeSurrounding("[", "]")
+            if (!name.endsWith(".local")) {
+                if (!InetAddresses.isNumericAddress(name)) return false
+                val ip = InetAddresses.parseNumericAddress(name)
+                val uniqueLocal = ip is java.net.Inet6Address && (ip.address[0].toInt() and 0xfe) == 0xfc
+                if (!ip.isSiteLocalAddress && !ip.isLinkLocalAddress && !uniqueLocal) return false
+            }
+        }
+        return activity.checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+    }
+
     fun loadUrl(target: String) {
         if (destroyed) return
         readerMode = false
@@ -417,6 +436,16 @@ internal class BrowserPage(private val tab: BrowserTab) {
         progress = 0
         injectedStart.clear(); injectedEnd.clear()
         media = MediaSniffer()
+        if (active && needsLocalNetworkPermission(target)) {
+            host.requestLocalNetwork(tab) { granted ->
+                if (!destroyed && url == target && !isErrorPage && !internalPage) {
+                    if (granted && active) loadUrl(target)
+                    else showErrorPage(target, "ERR", PageScripts.LOCAL_NETWORK_ERROR)
+                }
+            }
+            host.onTabUpdated(tab)
+            return
+        }
         applySettings(target)
         applyCookiePolicy()
                 
@@ -645,11 +674,13 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
                 return true
             }
             val http = u.startsWith("http://", true) || u.startsWith("https://", true)
-            if (active && http && request.isForMainFrame && request.hasGesture() &&
+            // routeUrl can promote links in generated pages to full navigations.
+            if (http && !request.isForMainFrame) return false
+            if (active && http && request.hasGesture() &&
                 !u.substringBefore('?').substringBefore('#').endsWith(".user.js", true)) {
                 tab.discardForward()
             }
-            if (http && request.isForMainFrame && !request.hasGesture()) {
+            if (http && !request.hasGesture()) {
                 val from = UrlTools.host(url)
                 val to = UrlTools.host(u)
                 if (to.isNotEmpty() && to != from && from.isNotEmpty() &&
@@ -665,7 +696,12 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
                     return true
                 }
             }
-            return routeUrl(u)
+            if (routeUrl(u)) return true
+            if (active && http && request.method == "GET" && needsLocalNetworkPermission(u)) {
+                loadUrl(u)
+                return true
+            }
+            return false
         }
 
         @Deprecated("deprecated in Java")
@@ -773,7 +809,15 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             if (request?.isForMainFrame == true && !destroyed) {
                 val u = request.url?.toString() ?: url
                 if (u.startsWith("chrome-error")) return
-                showErrorPage(u, "ERR", error?.description?.toString() ?: "网络错误")
+                val description = error?.description?.toString() ?: "网络错误"
+                showErrorPage(u, "ERR", description)
+                // A regular hostname may resolve to a LAN address. Only retry safe main-frame loads.
+                if (active && request.method == "GET" && PageScripts.LOCAL_NETWORK_ERROR in description &&
+                    needsLocalNetworkPermission(u, blocked = true)) {
+                    host.requestLocalNetwork(tab) { granted ->
+                        if (granted && active && isErrorPage && errorUrl == u) reload()
+                    }
+                }
             }
         }
 

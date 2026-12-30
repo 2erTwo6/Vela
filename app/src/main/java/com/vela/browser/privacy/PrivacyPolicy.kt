@@ -34,6 +34,7 @@ import com.vela.browser.ui.AppInterpolators
 class PrivacyPolicy(private val activity: MainActivity) {
 
     private var pendingPermission: PermissionRequest? = null
+    private var pendingLocalNetwork: ((Boolean) -> Unit)? = null
     private var siteInfoOverlay: View? = null
     private var siteInfoPanel: View? = null
 
@@ -72,8 +73,23 @@ class PrivacyPolicy(private val activity: MainActivity) {
         }
     }
 
-    /** Returns true when the request code belongs to the media permission flow. */
+    fun requestLocalNetwork(tab: BrowserTab, onResult: (Boolean) -> Unit) {
+        if (android.os.Build.VERSION.SDK_INT < 37 || activity.current !== tab ||
+            activity.isFinishing || activity.isDestroyed || pendingPermission != null || pendingLocalNetwork != null) {
+            onResult(false)
+            return
+        }
+        pendingLocalNetwork = { granted -> onResult(granted && activity.current === tab) }
+        activity.requestPermissions(arrayOf(android.Manifest.permission.ACCESS_LOCAL_NETWORK), MainActivity.REQ_LOCAL_NETWORK)
+    }
+
     fun onRequestPermissionsResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode == MainActivity.REQ_LOCAL_NETWORK) {
+            val result = pendingLocalNetwork
+            pendingLocalNetwork = null
+            result?.invoke(grantResults.singleOrNull() == PackageManager.PERMISSION_GRANTED)
+            return true
+        }
         if (requestCode != MainActivity.REQ_MEDIA) return false
         val p = pendingPermission
         pendingPermission = null

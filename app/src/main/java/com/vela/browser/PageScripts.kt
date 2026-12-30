@@ -169,6 +169,8 @@ window.addEventListener('blur', function(){ try{ window.Vela.setEditableFocused(
 report();
 }catch(e){}})()"""
 
+    const val LOCAL_NETWORK_ERROR = "ERR_LOCAL_NETWORK_PERMISSION_MISSING"
+
     fun errorPageHtml(url: String, code: String, description: String, dark: Boolean): String {
         fun escape(value: String) = android.text.TextUtils.htmlEncode(value)
         val site = escape(android.net.Uri.parse(url).host.orEmpty().take(80))
@@ -177,6 +179,7 @@ report();
             code == "HTTP 403" -> "网站拒绝了访问，请确认你有权限查看此页面。"
             code.startsWith("HTTP 5") -> "服务器暂时无法处理请求，请稍后重试。"
             code.startsWith("HTTP") -> "请检查网址，或稍后再试。"
+            LOCAL_NETWORK_ERROR in description -> "访问局域网需要「附近的设备」权限。请在系统设置中为 Vela 允许此权限，然后重新加载。"
             "ERR_CONNECTION_CLOSED" in description -> "连接已断开，请检查网络后重试。"
             "ERR_TIMED_OUT" in description -> "连接超时，请检查网络或稍后再试。"
             else -> "请检查网络连接和网址，然后重试。"
