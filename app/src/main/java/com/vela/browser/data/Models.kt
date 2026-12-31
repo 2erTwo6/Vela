@@ -50,7 +50,7 @@ data class ScriptEntry(
     val identity: String get() = namespace.ifBlank { name }
 }
 
-/** A download task tracked by Vela. dmId < 0 means an app-managed task (blob / data). */
+/** A download task tracked by Vela. dmId < 0 means an app-managed task (parallel HTTP, blob or data). */
 data class DownloadRecord(
     var id: Long = 0,
     var dmId: Long = -1,
@@ -64,7 +64,8 @@ data class DownloadRecord(
     var totalSize: Long = 0,
     var time: Long = 0,
     var status: Int = 0,          // mirrors DownloadManager status for app tasks; -1 unknown
-    var error: String = ""
+    var error: String = "",
+    val threads: Int = 1
 )
 
 /** Per-site override of global browser settings. null = inherit. */

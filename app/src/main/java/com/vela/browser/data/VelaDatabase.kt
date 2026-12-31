@@ -11,7 +11,7 @@ import android.widget.Toast
 import java.util.concurrent.Executors
 
 /** One ordered queue per application. Only immutable values or copies cross the thread boundary. */
-internal class VelaDatabase(private val app: Context) : SQLiteOpenHelper(app, "vela.db", null, 1) {
+internal class VelaDatabase(private val app: Context) : SQLiteOpenHelper(app, "vela.db", null, 2) {
     private val worker = Executors.newSingleThreadExecutor()
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -26,7 +26,8 @@ internal class VelaDatabase(private val app: Context) : SQLiteOpenHelper(app, "v
         db.execSQL("CREATE INDEX history_order ON history(position)")
         db.execSQL("""CREATE TABLE downloads (
             id INTEGER PRIMARY KEY, dmId INTEGER, url TEXT, fileName TEXT, mime TEXT, title TEXT,
-            ua TEXT, referer TEXT, localUri TEXT, totalSize INTEGER, time INTEGER, status INTEGER, error TEXT)""")
+            ua TEXT, referer TEXT, localUri TEXT, totalSize INTEGER, time INTEGER, status INTEGER, error TEXT,
+            threads INTEGER NOT NULL DEFAULT 1)""")
         db.execSQL("CREATE TABLE migrated (key TEXT PRIMARY KEY)")
         migrateLegacy(app, db)
         db.execSQL("INSERT OR IGNORE INTO folders VALUES ('root','根目录','',?)", arrayOf(System.currentTimeMillis()))
@@ -44,7 +45,7 @@ internal class VelaDatabase(private val app: Context) : SQLiteOpenHelper(app, "v
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Missing database migration from $oldVersion to $newVersion")
+        if (oldVersion < 2) db.execSQL("ALTER TABLE downloads ADD COLUMN threads INTEGER NOT NULL DEFAULT 1")
     }
 
     private fun report(e: Exception) {
@@ -96,11 +97,11 @@ internal class VelaDatabase(private val app: Context) : SQLiteOpenHelper(app, "v
     }
 
     fun downloads() = rows(
-        """SELECT id,dmId,url,fileName,mime,title,ua,referer,localUri,totalSize,time,status,error
+        """SELECT id,dmId,url,fileName,mime,title,ua,referer,localUri,totalSize,time,status,error,threads
             FROM downloads ORDER BY id DESC"""
     ) {
         DownloadRecord(getLong(0), getLong(1), getString(2), getString(3), getString(4), getString(5),
-            getString(6), getString(7), getString(8), getLong(9), getLong(10), getInt(11), getString(12))
+            getString(6), getString(7), getString(8), getLong(9), getLong(10), getInt(11), getString(12), getInt(13))
     }
 
     fun history() = rows("SELECT id,url,title,time,visits FROM history ORDER BY position DESC") {
@@ -159,7 +160,7 @@ internal fun SQLiteDatabase.putFolder(f: BookmarkFolder) {
 }
 
 internal fun SQLiteDatabase.putDownload(r: DownloadRecord) {
-    execSQL("INSERT INTO downloads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    execSQL("INSERT INTO downloads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         arrayOf<Any?>(r.id, r.dmId, r.url, r.fileName, r.mime, r.title, r.ua, r.referer, r.localUri,
-            r.totalSize, r.time, r.status, r.error))
+            r.totalSize, r.time, r.status, r.error, r.threads))
 }

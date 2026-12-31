@@ -170,7 +170,11 @@ class WelcomeActivity : Activity() {
 
     private fun agree() {
         prefs.welcomeAgreed = true
-        startActivity(Intent(this, MainActivity::class.java).apply { copyWebRequest(this@WelcomeActivity.intent) })
+        if (callingActivity != null) {
+            setResult(RESULT_OK)
+        } else {
+            startActivity(Intent(this, MainActivity::class.java).apply { copyWebRequest(this@WelcomeActivity.intent) })
+        }
         finish()
     }
 

@@ -105,27 +105,8 @@ class BrowserWebView(context: Activity) : WebView(context) {
     var owner: BrowserTab? = null
     var swipeGesture: WebSwipeGesture? = null
 
+    /** Per-site layout zoom, applied by [BrowserPage] through the page viewport. */
     var layoutZoom = 100
-        set(value) {
-            if (field == value) return
-            field = value
-            pivotX = 0f
-            pivotY = 0f
-            scaleX = value / 100f
-            scaleY = scaleX
-            requestLayout()
-        }
-
-    // Give Chromium an inversely sized viewport so responsive layouts reflow.
-    // The view transform then fills the container and maps touches back to that viewport.
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        fun viewport(spec: Int): Int {
-            if (layoutZoom == 100 || MeasureSpec.getMode(spec) != MeasureSpec.EXACTLY) return spec
-            val size = (MeasureSpec.getSize(spec) * 100 + layoutZoom - 1) / layoutZoom
-            return MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
-        }
-        super.onMeasure(viewport(widthMeasureSpec), viewport(heightMeasureSpec))
-    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) owner?.changed()
@@ -234,6 +215,10 @@ internal class BrowserPage(private val tab: BrowserTab) {
 
     init {
         webView.owner = tab
+        webView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            // Keep the effective viewport width in sync after rotation or split-screen resizes.
+            if (right - left != oldRight - oldLeft && !isHome) applyLayoutZoomViewport()
+        }
         webView.setOnScrollChangeListener { _, x, y, _, _ ->
             tab.changed()
             pendingScroll?.let {
@@ -348,6 +333,25 @@ internal class BrowserPage(private val tab: BrowserTab) {
         webView.layoutZoom = if (!isErrorPage && !readerMode && !internalPage && UrlTools.isHttp(target)) {
             siteConfigs.effectiveLayoutZoom(UrlTools.host(target))
         } else 100
+        applyLayoutZoomViewport()
+    }
+
+    /** Applies a slider value without persisting it yet. */
+    fun previewLayoutZoom(value: Int) {
+        webView.layoutZoom = value
+        applyLayoutZoomViewport()
+    }
+
+    // Scaling the WebView itself also moves Chromium's separate selection-handle popup windows
+    // away from the text. Instead, narrow or widen the CSS viewport and let the page reflow.
+    private fun applyLayoutZoomViewport() {
+        if (destroyed || webView.width <= 0) return
+        val jsEnabled = try { webView.settings.javaScriptEnabled } catch (_: Exception) { false }
+        if (!jsEnabled) return
+        val density = activity.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+        val viewWidthCss = (webView.width / density).let { kotlin.math.round(it).toInt() }.coerceAtLeast(1)
+        evaluate(PageScripts.layoutZoomJs(webView.layoutZoom, viewWidthCss))
+        if (privacy.forceZoom) evaluate(PageScripts.FORCE_ZOOM_JS)
     }
 
     fun applySettings(urlHint: String? = null) {
@@ -745,6 +749,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             scheduleScroll()
             applyPageCss()
             applyNight()
+            applyLayoutZoomViewport()
             applyPrivacyScripts()
             evaluate(PageScripts.EDITABLE_FOCUS_JS)
             host.userscripts.inject(tab, url, "start")
@@ -781,6 +786,7 @@ hr{border:0;border-top:1px solid rgba(127,127,127,.3);margin:26px 0}
             if (!readerMode) {
                 applyPageCss()
                 applyNight()
+                applyLayoutZoomViewport()
                 applyPrivacyScripts()
                 evaluate(PageScripts.EDITABLE_FOCUS_JS)
                 if (privacy.autoShowSniffer || onMediaChanged != null) scanMedia()

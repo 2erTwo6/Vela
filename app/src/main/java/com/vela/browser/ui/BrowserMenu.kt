@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.text.TextUtils
@@ -13,10 +15,12 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Space
 import android.widget.TextView
 import com.vela.browser.*
 import com.vela.browser.data.SiteConfig
+import com.vela.browser.data.SiteConfigStore
 import com.vela.browser.data.UrlTools
 import com.vela.browser.tabs.BrowserTab
 import com.vela.browser.tabs.UaPresets
@@ -31,7 +35,7 @@ class BrowserMenu(private val activity: MainActivity) {
 
     private data class AppMenuVisual(val icon: Int, val label: String, val active: Boolean = false, val enabled: Boolean = true)
 
-    private fun appMenuVisual(id: Int): AppMenuVisual {
+    private fun appMenuVisual(id: Int): AppMenuVisual? {
         val tab = activity.current
         val prefs = activity.prefs
         val library = activity.library
@@ -43,7 +47,7 @@ class BrowserMenu(private val activity: MainActivity) {
         val favorite = tab != null && !tab.isHome && library.findFavorite(tab.url) != null
 
         val onHome = tab == null || tab.isHome
-        val disabledOnHome = onHome && id in intArrayOf(12, 14, 23, 29, 33)
+        val disabledOnHome = onHome && id in intArrayOf(12, 14, 29, 33)
         fun item(icon: Int, label: String, active: Boolean = false) =
             AppMenuVisual(icon, label, active, enabled = !disabledOnHome)
         return when (id) {
@@ -59,7 +63,6 @@ class BrowserMenu(private val activity: MainActivity) {
             10 -> AppMenuVisual(R.drawable.ic_ui_menu_settings, "设置")
             11 -> AppMenuVisual(R.drawable.ic_ui_menu_find, "页内查找")
             12 -> item(R.drawable.ic_ui_menu_save, "保存")
-            13 -> AppMenuVisual(R.drawable.ic_ui_menu_offline, "离线页面")
             14 -> if (tab?.page?.translation?.active == true) item(R.drawable.ic_ui_menu_translate, "原文", true)
                 else item(R.drawable.ic_ui_menu_translate, "翻译")
             15 -> AppMenuVisual(R.drawable.ic_ui_menu_source, "源码")
@@ -67,7 +70,6 @@ class BrowserMenu(private val activity: MainActivity) {
             17 -> if (imageOn) AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "有图模式", true) else AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "无图模式")
             18 -> AppMenuVisual(R.drawable.ic_ui_menu_resource, "资源嗅探")
             19 -> AppMenuVisual(R.drawable.ic_ui_menu_useragent, "浏览器标识")
-            23 -> item(R.drawable.ic_ui_menu_mark_ad, "标记广告")
             24 -> AppMenuVisual(R.drawable.ic_ui_reload, "刷新网页")
             25 -> AppMenuVisual(R.drawable.ic_ui_menu_scan, "扫描二维码")
             26 -> AppMenuVisual(R.drawable.ic_ui_menu_site_conf, "网站设定")
@@ -85,11 +87,8 @@ class BrowserMenu(private val activity: MainActivity) {
             35 -> AppMenuVisual(R.drawable.ic_ui_menu_customize, "定制菜单")
             36 -> AppMenuVisual(R.drawable.ic_ui_menu_reader, "阅读模式")
             37 -> AppMenuVisual(R.drawable.ic_ui_menu_open_with, "其它应用打开")
-            38 -> AppMenuVisual(R.drawable.ic_ui_menu_game_mode, "游戏模式")
-            39 -> AppMenuVisual(R.drawable.ic_ui_menu_ai, "AI")
             40 -> if (favorite) AppMenuVisual(R.drawable.ic_ui_menu_add_favorite_on, "已添加", true) else AppMenuVisual(R.drawable.ic_ui_menu_add_favorite, "添加主页收藏")
-            41 -> AppMenuVisual(R.drawable.ic_ui_menu_report, "举报网站")
-            else -> AppMenuVisual(R.drawable.ic_ui_menu_settings, "功能 $id")
+            else -> null
         }
     }
 
@@ -102,7 +101,7 @@ class BrowserMenu(private val activity: MainActivity) {
         val displayed = MenuConfigStore(activity).displayedMenus()
             .filter { AppMenuCatalog.find(it) != null }
             .distinct()
-        val items = displayed.map { it to appMenuVisual(it) }
+        val items = displayed.mapNotNull { id -> appMenuVisual(id)?.let { id to it } }
         val pages = kotlin.math.ceil(items.size / 10.0).toInt().coerceAtLeast(1)
         val pal = activity.palette()
 
@@ -346,14 +345,12 @@ class BrowserMenu(private val activity: MainActivity) {
             10 -> activity.startActivity(Intent(activity, SettingsActivity::class.java))
             11 -> activity.showFind()
             12 -> activity.downloadController.savePage()
-            13 -> activity.toast("离线页面需要保存网页后查看，当前版本可先使用「保存」")
             14 -> translatePage()
             15 -> if (tab != null && !tab.isHome) tab.viewSource() else activity.toast("请先打开网页")
             16 -> activity.setFullscreenMode(!prefs.fullscreen)
             17 -> toggleImages()
             18 -> showMediaSniffer()
             19 -> chooseUserAgentForCurrent()
-            23 -> activity.toast("标记广告：当前版本暂未提供该功能")
             24 -> activity.reloadOrStop()
             25 -> activity.qrController.launchQrScanner()
             26 -> showSiteSettings()
@@ -369,11 +366,7 @@ class BrowserMenu(private val activity: MainActivity) {
             35 -> openMenuCustomizer()
             36 -> toggleReader()
             37 -> openExternal()
-            38 -> activity.toast("游戏模式：当前版本暂未提供该功能")
-            39 -> activity.toast("AI 功能：当前版本暂未提供该功能")
             40 -> toggleFavorite()
-            41 -> activity.toast("举报网站：当前版本暂未提供该功能")
-            else -> activity.toast("功能 $id")
         }
     }
 
@@ -517,15 +510,64 @@ class BrowserMenu(private val activity: MainActivity) {
         return UrlTools.host(url).takeIf { it.isNotEmpty() }
     }
 
+    private fun layoutZoomJsEnabled(host: String): Boolean {
+        // Layout zoom persists through the site config, so judge JavaScript as it will be after
+        // the site config is enabled rather than only the currently active configuration.
+        val config = activity.prefs.siteConfigs.get(host)
+        return if (config != null && config.override(SiteConfig.JAVASCRIPT)) {
+            config.flagValue(SiteConfig.JAVASCRIPT)
+        } else {
+            activity.prefs.jsEnabled
+        }
+    }
+
     private fun showLayoutZoom() {
         val host = activity.current?.layoutZoomHost() ?: return activity.toast("请先打开网页")
         val store = activity.prefs.siteConfigs
+        val activeJs = store.effectiveJs(host)
+        if (!activeJs || !layoutZoomJsEnabled(host)) {
+            val config = store.get(host)
+            val enablesSiteConfig = config != null && !config.isEnabled() && !config.appEmpty()
+            val message = buildString {
+                append("布局缩放需要启用 JavaScript 才能重排页面。\n\n")
+                if (activeJs) {
+                    append("启用该网站的站点设定后 JavaScript 将被关闭，")
+                } else {
+                    append("当前网站已关闭 JavaScript，")
+                }
+                append("是否为 $host 开启 JavaScript 并继续？")
+                if (enablesSiteConfig) append("\n\n开启后会同时启用该网站的站点设定。")
+            }
+            activity.appAlert(
+                title = "需要 JavaScript",
+                message = message,
+                positive = "开启并继续",
+                negative = "取消",
+                onPositive = {
+                    val current = store.get(host) ?: SiteConfig()
+                    current.setEnabled(true)
+                    current.setJs(true)
+                    store.put(host, current)
+                    for (other in activity.tabs) {
+                        if (other.page != null && other.layoutZoomHost() == host) {
+                            other.applySettings(other.url)
+                        }
+                    }
+                    showLayoutZoomSheet(host, store)
+                }
+            )
+            return
+        }
+        showLayoutZoomSheet(host, store)
+    }
+
+    private fun showLayoutZoomSheet(host: String, store: SiteConfigStore) {
         val config = store.get(host) ?: SiteConfig()
         activity.showLayoutZoomSheet(
             host, store.effectiveLayoutZoom(host),
             confirmEnable = !config.isEnabled() && !config.appEmpty(),
             preview = { value ->
-                activity.current?.takeIf { it.layoutZoomHost() == host }?.page?.webView?.layoutZoom = value
+                activity.current?.takeIf { it.layoutZoomHost() == host }?.page?.previewLayoutZoom(value)
             }
         ) { value ->
             val current = store.get(host) ?: SiteConfig()
@@ -565,11 +607,7 @@ class BrowserMenu(private val activity: MainActivity) {
     private fun chooseOrientation() {
         val labels = listOf("自动旋转" to "跟随系统", "竖屏锁定" to "Portrait", "横屏锁定" to "Landscape")
         activity.pickSheet("屏幕方向", labels) { i ->
-            activity.requestedOrientation = when (i) {
-                1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
+            activity.setBrowserOrientation(i)
             activity.toast("屏幕方向：${labels[i].first}")
         }
     }
@@ -684,6 +722,52 @@ class BrowserMenu(private val activity: MainActivity) {
             .putExtra(SiteConfigActivity.EXTRA_DOMAIN, UrlTools.host(tab.url)))
     }
 
+    private fun copyText(label: String, text: String) {
+        try {
+            activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text))
+            activity.toast("已复制$label")
+        } catch (_: Exception) {
+            activity.toast("复制失败")
+        }
+    }
+
+    private fun showFreeCopy(linkText: String) = with(activity) {
+        val (dialog, root, pal) = buildAppDialog()
+        root.addView(TextView(activity).apply {
+            text = "长按文字，拖动两端选择要复制的内容"
+            setTextColor(pal.muted)
+            textSize = 14f
+            setPadding(dp(16), dp(6), dp(16), dp(8))
+        })
+        val content = TextView(activity).apply {
+            setTextIsSelectable(true)
+            text = linkText
+            textSize = 18f
+            setTextColor(pal.text)
+            setLineSpacing(0f, 1.2f)
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            maxHeight = resources.displayMetrics.heightPixels / 2
+            isVerticalScrollBarEnabled = true
+        }
+        root.addView(content)
+        val buttons = LinearLayout(activity).apply {
+            gravity = Gravity.END
+            setPadding(dp(8), 0, dp(8), dp(8))
+        }
+        buttons.addView(textButton("关闭", pal.muted) { dialog.dismiss() })
+        buttons.addView(textButton("复制选中内容", pal.accent) {
+            val start = minOf(content.selectionStart, content.selectionEnd)
+            val end = maxOf(content.selectionStart, content.selectionEnd)
+            if (start < 0 || start == end) {
+                toast("请先长按选择文字")
+            } else {
+                copyText("选中内容", linkText.substring(start, end))
+                dialog.dismiss()
+            }
+        })
+        root.addView(buttons)
+    }
+
     fun handleLongPress(tab: BrowserTab): Boolean {
         if (tab !== activity.current || tab.isHome) return false
         val hit = tab.webView.hitTestResult ?: return false
@@ -693,7 +777,6 @@ class BrowserMenu(private val activity: MainActivity) {
         val isLink = type == android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE
         if (!isImage && !isLink) return false
 
-        // Keep the default sheet unchanged when the user has not customized context menus.
         val store = MenuConfigStore(activity)
         val customized = store.contextMenusCustomized()
         val visible = if (customized) {
@@ -703,15 +786,31 @@ class BrowserMenu(private val activity: MainActivity) {
             )
         } else emptyList()
         if (customized && visible.isEmpty()) return false
+        // Both text actions use the same anchor captured before the sheet takes focus.
+        var linkText = ""
+        if (isLink && (!customized || visible.any {
+                it.id == AppMenuCatalog.CTX_COPY_LINK_TEXT || it.id == AppMenuCatalog.CTX_FREE_COPY
+            })) {
+            val handler = Handler(Looper.getMainLooper()) { message ->
+                linkText = message.data.getString("title").orEmpty().trim()
+                true
+            }
+            tab.webView.requestFocusNodeHref(handler.obtainMessage())
+        }
         val s = activity.showSheet(if (isImage) "图片" else "链接")
+        val rows = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        s.body.addView(ScrollView(activity).apply { addView(rows) })
         fun add(icon: Int, label: String, sub: String?, action: () -> Unit) {
             val row = activity.rowView(activity.iconCircle(icon, 36, s.pal.text, s.pal.chip, 20), label, sub, null, RowOpts(onClick = { s.dismiss(); action() }))
-            s.body.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            rows.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        val copy = {
-            activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("链接", extra))
-            activity.toast(if (isImage) "已复制图片地址" else "已复制链接")
+        val copy = { copyText(if (isImage) "图片地址" else "链接", extra) }
+        fun withLinkText(action: (String) -> Unit) {
+            if (linkText.isEmpty()) activity.toast("没有可复制的链接文本")
+            else action(linkText)
         }
+        val copyLinkText = { withLinkText { copyText("链接文本", it) } }
+        val freeCopy = { withLinkText(::showFreeCopy) }
         if (customized) {
             for (item in visible) {
                 when (item.id) {
@@ -721,6 +820,8 @@ class BrowserMenu(private val activity: MainActivity) {
                         if (UrlTools.isHttp(extra)) activity.tabManager.newTab(extra) else activity.toast("无法打开此图片")
                     }
                     3 -> add(item.icon, item.title, null, copy) // 复制链接
+                    AppMenuCatalog.CTX_COPY_LINK_TEXT -> add(item.icon, item.title, null, copyLinkText)
+                    AppMenuCatalog.CTX_FREE_COPY -> add(item.icon, item.title, null, freeCopy)
                     6, 38 -> add(item.icon, item.title, null) { // 保存图片 / 下载图片
                         activity.downloadController.onDownloadRequest(tab, extra, tab.effectiveUa(tab.url), null, null, -1)
                     }
@@ -741,10 +842,11 @@ class BrowserMenu(private val activity: MainActivity) {
             }
             return true
         }
-        // Legacy (un-customised) sheet: unchanged labels, icons and order.
         if (isLink) {
             add(R.drawable.ic_add, "在新标签页打开", extra) { activity.tabManager.newTab(extra) }
             add(R.drawable.ic_copy, "复制链接", null, copy)
+            add(R.drawable.ic_ui_ctx_copy_link_text, "复制链接文本", null, copyLinkText)
+            add(R.drawable.ic_ui_ctx_select_text, "自由复制", null, freeCopy)
             add(R.drawable.ic_share, "分享链接", null) { shareText(tab.title, extra) }
         } else {
             add(R.drawable.ic_image, "查看图片", extra) { if (UrlTools.isHttp(extra)) activity.tabManager.newTab(extra) else activity.toast("无法打开此图片") }

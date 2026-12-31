@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Vela</string>
+    <string name="download_with_vela">用 Vela 下载</string>
     <string name="merge_score">得分\u00a0\u00a0%1$d</string>
     <string name="media_count">%1$s (%2$d)</string>
+    <string name="download_threads">下载线程数  %1$d / %2$d</string>
 </resources>

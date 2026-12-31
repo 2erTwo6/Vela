@@ -9,8 +9,13 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Base64
+import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.widget.Toast
+import com.vela.browser.download.DEFAULT_THREADS
+import com.vela.browser.download.DownloadService
+import com.vela.browser.download.DownloadTask
+import com.vela.browser.download.MAX_THREADS
 import java.io.File
 
 data class DownloadInfo(
@@ -32,7 +37,17 @@ data class DownloadInfo(
 class DownloadStore internal constructor(context: Context, private val db: VelaDatabase) {
     private val app: Context = context.applicationContext
     private val dm: DownloadManager = app.getSystemService(DownloadManager::class.java)
-    private val tasks by lazy { db.downloads().get() }
+    // Accessed on the main thread. Only the transfer counters cross thread boundaries.
+    private val active = mutableMapOf<Long, DownloadTask>()
+    private val tasks by lazy {
+        db.downloads().get().onEach { rec ->
+            if (rec.dmId < 0 && rec.threads > 1 && rec.status == DownloadInfo.STATUS_PENDING) {
+                // A previous process stopped mid-transfer. Cookies are never persisted.
+                rec.status = DownloadInfo.STATUS_FAILED
+                persistResult(rec)
+            }
+        }
+    }
     val records: List<DownloadRecord> get() = tasks
 
     private fun record(rec: DownloadRecord) {
@@ -47,16 +62,29 @@ class DownloadStore internal constructor(context: Context, private val db: VelaD
         return context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 
-    /**
-     * Enqueue a regular HTTP(S) download through Android's DownloadManager so progress,
-     * retries and the system notification are handled by the platform.
-     */
     fun enqueue(
         url: String, fileName: String, mime: String, ua: String, referer: String,
-        cookie: String, title: String
+        cookie: String, title: String, threads: Int = DEFAULT_THREADS
     ): DownloadRecord? {
         val safe = UrlTools.fileSafe(fileName)
         try {
+            require(UrlTools.isHttp(url) && threads in 1..MAX_THREADS)
+            val rec = DownloadRecord(
+                id = System.currentTimeMillis(), url = url, fileName = safe, mime = mime, threads = threads,
+                title = title, ua = ua, referer = referer, time = System.currentTimeMillis(), status = DownloadInfo.STATUS_PENDING
+            )
+            if (threads > 1) {
+                record(rec)
+                active[rec.id] = DownloadTask(rec, cookie)
+                try {
+                    checkNotNull(app.startForegroundService(Intent(app, DownloadService::class.java).putExtra("id", rec.id)))
+                } catch (e: Exception) {
+                    remove(rec)
+                    throw e
+                }
+                return rec
+            }
+            // Explicit single-connection downloads retain the system download manager.
             val request = DownloadManager.Request(Uri.parse(url))
             request.setTitle(safe)
             request.setDescription(title.ifBlank { UrlTools.displayName("", url) })
@@ -68,11 +96,7 @@ class DownloadStore internal constructor(context: Context, private val db: VelaD
             if (cookie.isNotBlank()) request.addRequestHeader("Cookie", cookie)
             request.setAllowedOverMetered(true)
             request.setAllowedOverRoaming(true)
-            val dmId = dm.enqueue(request)
-            val rec = DownloadRecord(
-                id = System.currentTimeMillis(), dmId = dmId, url = url, fileName = safe, mime = mime,
-                title = title, ua = ua, referer = referer, time = System.currentTimeMillis(), status = DownloadInfo.STATUS_PENDING
-            )
+            rec.dmId = dm.enqueue(request)
             record(rec)
             return rec
         } catch (e: Exception) {
@@ -81,8 +105,39 @@ class DownloadStore internal constructor(context: Context, private val db: VelaD
         }
     }
 
+    internal fun task(id: Long) = active[id]
+
+    internal fun finish(task: DownloadTask, result: DownloadTask.Result?) {
+        val rec = task.record
+        if (active[rec.id] !== task) {
+            // Removed while the worker was publishing the file.
+            result?.delete(app)
+            return
+        }
+        active.remove(rec.id)
+        if (result == null) {
+            rec.status = DownloadInfo.STATUS_FAILED
+        } else {
+            rec.status = DownloadInfo.STATUS_SUCCESSFUL
+            rec.totalSize = result.size
+            rec.dmId = result.dmId
+            rec.localUri = result.uri
+            rec.fileName = result.name
+        }
+        persistResult(rec)
+    }
+
+    private fun persistResult(rec: DownloadRecord) {
+        val args = arrayOf<Any>(rec.status, rec.totalSize, rec.dmId, rec.localUri, rec.fileName, rec.id)
+        db.write { execSQL("UPDATE downloads SET status=?,totalSize=?,dmId=?,localUri=?,fileName=? WHERE id=?", args) }
+    }
+
     fun query(rec: DownloadRecord): DownloadInfo? {
-        if (rec.dmId < 0) return DownloadInfo(rec.status, rec.totalSize, rec.totalSize, 0, rec.localUri)
+        active[rec.id]?.let { return it.info() }
+        if (rec.dmId < 0) {
+            val status = if (rec.threads == 1) DownloadInfo.STATUS_SUCCESSFUL else rec.status
+            return DownloadInfo(status, rec.totalSize, rec.totalSize, 0, rec.localUri)
+        }
         val c = try { dm.query(DownloadManager.Query().setFilterById(rec.dmId)) } catch (_: Exception) { return null }
         c?.use {
             if (it.moveToFirst()) {
@@ -98,6 +153,7 @@ class DownloadStore internal constructor(context: Context, private val db: VelaD
     }
 
     fun remove(rec: DownloadRecord) {
+        active.remove(rec.id)?.transfer?.cancel()
         if (rec.dmId >= 0) try { dm.remove(rec.dmId) } catch (_: Exception) { }
         if (rec.localUri.isNotBlank()) {
             try {
@@ -112,8 +168,12 @@ class DownloadStore internal constructor(context: Context, private val db: VelaD
     }
 
     fun restart(rec: DownloadRecord): DownloadRecord? {
+        if (!UrlTools.isHttp(rec.url)) return null
+        val cookie = if (rec.referer.isBlank()) "" else runCatching {
+            CookieManager.getInstance().getCookie(rec.url)
+        }.getOrNull().orEmpty()
         remove(rec)
-        return enqueue(rec.url, rec.fileName, rec.mime, rec.ua, rec.referer, "", rec.title)
+        return enqueue(rec.url, rec.fileName, rec.mime, rec.ua, rec.referer, cookie, rec.title, rec.threads)
     }
 
     fun open(rec: DownloadRecord, context: Context) {

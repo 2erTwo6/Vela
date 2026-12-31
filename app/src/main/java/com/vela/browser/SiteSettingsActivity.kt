@@ -143,7 +143,6 @@ class SiteSettingsActivity : Activity() {
                 prefs.cameraAskFirst = i == 0; bump(); render()
             }
         }
-        addRow("剪贴板", policyLabel(prefs.clipboardPolicy)) { showPolicyDialog("剪贴板", prefs.clipboardPolicy) { prefs.clipboardPolicy = it } }
         addRow("打开应用", policyLabel(prefs.openAppPolicy)) { showPolicyDialog("打开应用", prefs.openAppPolicy) { prefs.openAppPolicy = it } }
         addRow("页面重定向", if (prefs.redirectAskFirst) "重定向到非同源页面前先询问" else "允许") {
             appChoiceSheet("页面重定向", listOf("允许" to null, "重定向到非同源页面前先询问" to null), if (prefs.redirectAskFirst) 1 else 0) { i ->
@@ -173,7 +172,6 @@ class SiteSettingsActivity : Activity() {
                 prefs.popupAskFirst = i == 1; bump(); render()
             }
         }
-        addRow("返回不重载", onOff(prefs.smartBack)) { showTwoChoice("返回不重载", "打开", prefs.smartBack) { prefs.smartBack = it } }
     }
 
     /** Open/Close choice; [on] is the current value and [apply] receives the new one. */

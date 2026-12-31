@@ -29,6 +29,7 @@ import com.vela.browser.data.HistoryEntry
 import com.vela.browser.data.Library
 import com.vela.browser.data.UrlTools
 import com.vela.browser.data.bytesText
+import com.vela.browser.download.ThreadSelector
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,7 +45,7 @@ class LibraryActivity : Activity() {
     private var tabBar: LibraryTabBar? = null
     private var bottomBar: LinearLayout? = null
     private var downloadsMoreButton: View? = null
-    private var pendingManualDownloadUrl: String? = null
+    private var pendingManualDownload: Pair<String, Int>? = null
 
     private var mode = "bookmarks"
     private var selectedTab = TAB_BOOKMARKS
@@ -843,13 +844,12 @@ class LibraryActivity : Activity() {
         }
         val time = formatTime(rec.time)
         val sizeTime = if (size > 0) "${size.bytesText()} · $time" else time
-        if (rec.dmId < 0) return DownloadDisplay(sizeTime, "已完成", DownloadInfo.STATUS_SUCCESSFUL)
         return when (status) {
             DownloadInfo.STATUS_SUCCESSFUL -> DownloadDisplay(sizeTime, "已完成", DownloadInfo.STATUS_SUCCESSFUL)
             DownloadInfo.STATUS_RUNNING -> {
                 val frac = if (total > 0) (down.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
                 val detail = if (total > 0) "${down.bytesText()} / ${total.bytesText()} · $time" else "${down.bytesText()} · $time"
-                DownloadDisplay(detail, "${(frac * 100).toInt()}%", DownloadInfo.STATUS_RUNNING)
+                DownloadDisplay(detail, if (total > 0) "${(frac * 100).toInt()}%" else "下载中", DownloadInfo.STATUS_RUNNING)
             }
             DownloadInfo.STATUS_PENDING -> DownloadDisplay(sizeTime, "等待中", DownloadInfo.STATUS_PENDING)
             DownloadInfo.STATUS_PAUSED -> DownloadDisplay(if (down > 0) "${down.bytesText()} · $time" else sizeTime, "已暂停", DownloadInfo.STATUS_PAUSED)
@@ -908,10 +908,12 @@ class LibraryActivity : Activity() {
     // ---------------- New download (bottom bar 新建) ----------------
 
     private fun promptNewDownload() {
+        val threads = ThreadSelector(this)
         appInputDialog(
             title = "新建下载",
             initial = "",
             hint = "下载链接",
+            extraView = threads,
             positive = "下载",
             negative = "取消"
         ) { text ->
@@ -926,15 +928,15 @@ class LibraryActivity : Activity() {
                 return@appInputDialog
             }
             if (!downloads.hasStoragePermission(this)) {
-                pendingManualDownloadUrl = url
+                pendingManualDownload = url to threads.count
                 requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_DOWNLOAD_STORAGE)
             } else {
-                startManualDownload(url)
+                startManualDownload(url, threads.count)
             }
         }
     }
 
-    private fun startManualDownload(url: String) {
+    private fun startManualDownload(url: String, threads: Int) {
         try {
             val name = DownloadStore.guessName(url, null, null)
             val ext = name.substringAfterLast('.', "").lowercase()
@@ -942,7 +944,7 @@ class LibraryActivity : Activity() {
                 MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
             } else "application/octet-stream"
             val ua = try { WebSettings.getDefaultUserAgent(this) } catch (_: Exception) { "" }
-            val rec = downloads.enqueue(url, name, mime, ua, "", "", name)
+            val rec = downloads.enqueue(url, name, mime, ua, "", "", name, threads)
             if (rec != null) {
                 AppToast.showDownload(this, "开始下载", rec.fileName) { scroll.smoothScrollTo(0, 0) }
                 if (editing) {
@@ -961,11 +963,10 @@ class LibraryActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_DOWNLOAD_STORAGE) return
-        val url = pendingManualDownloadUrl
-        pendingManualDownloadUrl = null
-        if (url == null) return
+        val (url, threads) = pendingManualDownload ?: return
+        pendingManualDownload = null
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startManualDownload(url)
+            startManualDownload(url, threads)
         } else {
             toast("需要存储权限才能下载")
         }
@@ -980,8 +981,7 @@ class LibraryActivity : Activity() {
                 positive = "重新下载",
                 negative = "取消",
                 onPositive = {
-                    downloads.restart(rec)
-                    toast("已重新开始下载")
+                    if (downloads.restart(rec) != null) toast("已重新开始下载")
                     renderList(keepScroll = true)
                     startDownloadTicker()
                 }
@@ -1004,8 +1004,7 @@ class LibraryActivity : Activity() {
             if (display.status == DownloadInfo.STATUS_SUCCESSFUL) downloads.open(rec, this) else toast("文件尚未下载完成")
         }
         addLibraryAction(s, R.drawable.ic_refresh, "重新下载") {
-            downloads.restart(rec)
-            toast("已重新开始下载")
+            if (downloads.restart(rec) != null) toast("已重新开始下载")
             renderList(keepScroll = true)
             startDownloadTicker()
         }
@@ -1073,7 +1072,6 @@ class LibraryActivity : Activity() {
                 if (isFinishing || mode != "downloads") return
                 var anyRunning = false
                 for (rec in downloads.records.toList()) {
-                    if (rec.dmId < 0) continue
                     val status = downloads.query(rec)?.status ?: 0
                     if (status == DownloadInfo.STATUS_RUNNING || status == DownloadInfo.STATUS_PENDING) anyRunning = true
                 }

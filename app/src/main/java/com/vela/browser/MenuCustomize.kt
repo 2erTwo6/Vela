@@ -115,7 +115,7 @@ object AppMenuRules {
         
     // ------------------------------------------------------------------------------------
 
-    val CONTEXT_BASELINE_HIDDEN: IntArray = intArrayOf(0, 6, 22, 29, 39)
+    val CONTEXT_BASELINE_HIDDEN: IntArray = intArrayOf(0, 6, 22, 39)
 
     /** Editor/live hidden list: explicit pref when customised, otherwise the legacy baseline. */
     fun contextHidden(store: MenuConfigStore): MutableList<Int> {

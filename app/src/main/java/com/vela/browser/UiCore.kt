@@ -214,6 +214,7 @@ fun Activity.appAlert(
     onNegative: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     neutral: String? = null,
+    extraView: View? = null,
     onNeutral: (() -> Unit)? = null
 ): AppDialogBox {
     val (dialog, root, pal) = buildAppDialog()
@@ -246,6 +247,7 @@ fun Activity.appAlert(
         }
         root.addView(messageView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
+    if (extraView != null) root.addView(extraView)
     val bottomSpace = Space(this)
     root.addView(bottomSpace, LinearLayout.LayoutParams(0, dp(12)))
     val buttons = LinearLayout(this).apply {
@@ -293,6 +295,7 @@ fun Activity.appInputDialog(
     negative: String = "取消",
     multiline: Boolean = false,
     password: Boolean = false,
+    extraView: View? = null,
     onOk: (String) -> Unit
 ): AppDialogBox {
     val (dialog, root, pal) = buildAppDialog()
@@ -331,6 +334,7 @@ fun Activity.appInputDialog(
     root.addView(edit, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         leftMargin = dp(16); rightMargin = dp(16); topMargin = dp(4); bottomMargin = dp(4)
     })
+    if (extraView != null) root.addView(extraView)
     val bottomSpace = Space(this)
     root.addView(bottomSpace, LinearLayout.LayoutParams(0, dp(12)))
     val buttons = LinearLayout(this).apply {

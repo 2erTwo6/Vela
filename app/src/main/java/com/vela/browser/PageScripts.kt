@@ -66,6 +66,84 @@ object PageScripts {
 
     const val FORCE_ZOOM_JS = "void function t(){var e=document.querySelector(\"meta[name=viewport]\");if(e){for(var i=e.content.split(\",\"),n=[],a=0;a<i.length;a++){var r=i[a].trim();(r.startsWith(\"width\")||r.startsWith(\"initial-scale\")||r.startsWith(\"minimum-scale\"))&&n.push(r)}e.setAttribute(\"content\",n.join(\",\").trim())}else\"loading\"===document.readyState&&document.addEventListener(\"DOMContentLoaded\",t)}();"
 
+    /**
+     * Resizes the CSS viewport so the page reflows at the requested layout zoom. Chromium's
+     * selection-handle popup windows use untransformed view coordinates, so scaling the WebView
+     * itself would leave the handles detached from the selected text.
+     */
+    fun layoutZoomJs(zoom: Int, viewWidthCss: Int): String = """
+        (function(z, v) {
+          try {
+            var state = window.__velaLayoutZoomState;
+            var meta = document.querySelector('meta[name="viewport"]');
+            if (!state) {
+              if (z === 100) return;
+              var original = meta ? meta.getAttribute('content') : null;
+              var kind = 'auto';
+              var base = 0;
+              if (original) {
+                original.split(',').forEach(function(part) {
+                  part = part.trim();
+                  var eq = part.indexOf('=');
+                  if (eq < 0) return;
+                  if (part.slice(0, eq).trim().toLowerCase() !== 'width') return;
+                  var width = part.slice(eq + 1).trim().toLowerCase();
+                  if (width === 'device-width') kind = 'device';
+                  else if (/^[0-9.]+$/.test(width)) { kind = 'fixed'; base = parseFloat(width) || 0; }
+                });
+              }
+              state = window.__velaLayoutZoomState = {
+                original: original, created: !meta, kind: kind, base: base
+              };
+            }
+            var node = state.meta;
+            if (!node || !node.isConnected) {
+              node = document.querySelector('meta[name="viewport"]');
+              if (!node) {
+                node = document.createElement('meta');
+                node.setAttribute('name', 'viewport');
+                (document.head || document.documentElement).appendChild(node);
+                state.created = true;
+              }
+              state.meta = node;
+            }
+            if (z === 100) {
+              if (state.created) {
+                var restore = state.kind === 'device' ? v :
+                  (state.kind === 'fixed' ? state.base : (state.base || window.innerWidth));
+                node.setAttribute('content', 'width=' + Math.round(restore));
+                node.remove();
+              } else if (state.original !== null) {
+                node.setAttribute('content', state.original);
+              }
+              delete window.__velaLayoutZoomState;
+              return;
+            }
+            var width = state.kind === 'device' ? v :
+              (state.kind === 'fixed' ? state.base : (state.base || window.innerWidth));
+            if (state.kind === 'auto' && !state.base) state.base = window.innerWidth;
+            if (!width || width < 1) return;
+            var target = Math.max(1, Math.round(width * 100 / z));
+            var parts = [];
+            if (state.original !== null) {
+              state.original.split(',').forEach(function(part) {
+                part = part.trim();
+                if (!part) return;
+                var key = part.split('=')[0].trim().toLowerCase();
+                if (key === 'width' || key === 'initial-scale' || key === 'minimum-scale' ||
+                    key === 'maximum-scale' || key === 'shrink-to-fit') return;
+                parts.push(part);
+              });
+            }
+            parts.unshift('width=' + target);
+            // Wide fixed-width pages can need a scale below Chromium's default 0.25 floor.
+            var fit = v / target;
+            if (fit < 0.25) parts.push('minimum-scale=' + fit.toFixed(3));
+            node.setAttribute('content', parts.join(','));
+          } catch (e) {}
+        })($zoom, $viewWidthCss)
+    """.trimIndent()
+
     /** Returns a JSON string with title/url/content/text of the main article. */
     const val READER_EXTRACT_JS = """
 (function(){

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
@@ -18,6 +19,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
@@ -94,6 +96,9 @@ class MainActivity : Activity(), BrowserHost {
     private var lastDark = false
     private var lastBackPress = 0L
     private var ttsController: TtsController? = null
+    private var browserOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private var portraitRotation: Int? = null
+    private var rotationListener: OrientationEventListener? = null
     private var videoView: View? = null
     private var videoGestureView: AppVideoGestureView? = null
     private var videoCallback: WebChromeClient.CustomViewCallback? = null
@@ -189,12 +194,45 @@ class MainActivity : Activity(), BrowserHost {
 
     private fun applyConfiguredOrientation() {
         val mode = getSharedPreferences("vela_settings", MODE_PRIVATE).getInt("screen_orientation", 0)
-        val target = when (mode) {
-            1 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            2 -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        setBrowserOrientation(mode)
+    }
+
+    internal fun setBrowserOrientation(mode: Int) {
+        browserOrientation = when (mode) {
+            1 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            2 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        if (requestedOrientation != target) requestedOrientation = target
+        restoreBrowserOrientation()
+    }
+
+    private fun restoreBrowserOrientation() {
+        rotationListener?.disable()
+        rotationListener = null
+        if (requestedOrientation != browserOrientation) requestedOrientation = browserOrientation
+    }
+
+    private fun restoreAfterVideo(rotation: Int?) {
+        if (rotation == null || !resumed || resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE ||
+            browserOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            restoreBrowserOrientation()
+            return
+        }
+        // Keep the page upright until the phone catches up, then resume system rotation.
+        val listener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(angle: Int) {
+                if (angle == ORIENTATION_UNKNOWN || rotationListener !== this) return
+                val offset = (angle + rotation * 90) % 360
+                if (offset <= 30 || offset >= 330) restoreBrowserOrientation()
+            }
+        }
+        if (!listener.canDetectOrientation()) {
+            restoreBrowserOrientation()
+            return
+        }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        rotationListener = listener
+        listener.enable()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -218,7 +256,7 @@ class MainActivity : Activity(), BrowserHost {
         resumed = true
         if (::root.isInitialized) {
             if (lastDark != palette().dark) { recreate(); return }
-            applyConfiguredOrientation()
+            if (videoView == null) applyConfiguredOrientation()
             applyToolbarPosition()
             if (videoView == null) current?.webView?.let {
                 it.onResume()
@@ -245,6 +283,7 @@ class MainActivity : Activity(), BrowserHost {
 
     override fun onPause() {
         resumed = false
+        if (rotationListener != null) restoreBrowserOrientation()
         if (::tabManager.isInitialized) current?.let {
             if (videoView == null) it.webView.onPause()
             if (it.editableFocused) it.changed()
@@ -474,15 +513,16 @@ class MainActivity : Activity(), BrowserHost {
             bottomMargin = dp(50)
         })
 
+        // Center fullscreen video in the whole window, outside root's asymmetric cutout padding.
+        val contentParent = findViewById<ViewGroup>(android.R.id.content)
         videoContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             visibility = View.GONE
         }
-        root.addView(videoContainer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        contentParent.addView(videoContainer, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
 
         // The URL-input overlay sits above the whole browser (including the status-bar area)
         // and is attached to the decor content view so it can cover the toolbar too.
-        val contentParent = findViewById<ViewGroup>(android.R.id.content)
         suggestions.buildOverlay(contentParent)
     }
 
@@ -796,6 +836,10 @@ class MainActivity : Activity(), BrowserHost {
 
     override fun onShowCustomView(view: View, callback: WebChromeClient.CustomViewCallback) {
         if (videoView != null) { callback.onCustomViewHidden(); return }
+        portraitRotation = root.display?.rotation?.takeIf {
+            resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        }
+        if (rotationListener != null) restoreBrowserOrientation()
         videoView = view
         videoCallback = callback
         view.setBackgroundColor(Color.BLACK)
@@ -822,10 +866,13 @@ class MainActivity : Activity(), BrowserHost {
         videoGestureView = null
         videoContainer.removeAllViews()
         videoContainer.visibility = View.GONE
+        val rotation = portraitRotation
+        portraitRotation = null
         videoView = null
         val cb = videoCallback
         videoCallback = null
         try { cb?.onCustomViewHidden() } catch (_: Exception) { }
+        if (videoView == null) restoreAfterVideo(rotation)
         applySystemBarsVisibility()
     }
 

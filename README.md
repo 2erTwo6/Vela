@@ -15,9 +15,31 @@
 - 语音朗读、视频手势、键盘快捷键与快捷菜单定制
 - 二维码扫描（相机 / 相册 / 长按图片识别）与链接二维码生成
 
+## 多线程下载
+
+在网页下载确认窗口或「下载 → 新建」中，拖动滑块或点 −、+ 设置本次下载的线程数（1～64，默认 4）。重新下载时沿用该任务的线程数。
+
+选择 1 线程时使用系统下载管理器。多线程下载会检查服务器的分段响应，不支持分段或分段校验失败时自动改用单连接。若应用进程被终止，可在下载列表中点击失败的任务重新下载。
+
+### 从其他应用下载
+
+在其他应用中分享 HTTP/HTTPS 文件直链，选择「用 Vela 下载」。确认文件名、来源域名和线程数后点「下载」，即可返回原应用，在 Vela 的「下载」中查看进度。首次使用会先显示使用协议。外部下载不会附带浏览器的 Cookie 或来源页，需登录的链接可能无法下载。
+
+其他应用可通过以下方式打开下载确认框：
+
+- 使用 `ACTION_SEND` 分享 `text/plain`，Vela 读取 `Intent.EXTRA_TEXT` 中的第一个 HTTP/HTTPS 链接。
+- 使用 `ACTION_VIEW`，通过 `setDataAndType` 同时指定 HTTP/HTTPS 链接和文件 MIME 类型。普通不带类型的网页链接仍由浏览器打开。
+- 直接调用 Vela 时可使用以下 Kotlin 代码，无需提供文件类型。
+
+```kotlin
+val download = Intent("com.vela.browser.action.DOWNLOAD", Uri.parse(url))
+    .setPackage("com.vela.browser")
+startActivity(download)
+```
+
 ## 布局缩放
 
-打开网页后，点「菜单 → 工具箱 → 布局缩放」，在弹出的面板中拖动滑动条或点 −、+ 让网页按新尺寸重新排版（50%～200%，每次 5 个百分点）。点中间的百分比恢复 100%。缩放按域名自动保存，带 www 和不带 www 的地址共用设置，其他子域名分别保存。
+打开网页后，点「菜单 → 工具箱 → 布局缩放」，在弹出的面板中拖动滑动条或点 −、+ 让网页按新尺寸重新排版（50%～200%，每次 5 个百分点）。点中间的百分比恢复 100%。缩放按域名自动保存，带 www 和不带 www 的地址共用设置，其他子域名分别保存。布局缩放通过调整页面视口实现，需要该网站启用 JavaScript；若当前网站关闭了 JavaScript，点击布局缩放时会提示并可直接为当前网站开启。
 
 ## 网页翻译
 
@@ -114,7 +136,9 @@ adb shell am start -a android.intent.action.VIEW -d 'https://example.com/' com.v
 │       │   │   ├── UrlResolver.kt 地址解析与内部协议路由
 │       │   │   └── SuggestionController.kt 地址栏输入与搜索建议
 │       │   ├── download/
-│       │   │   └── DownloadController.kt 下载与网页保存
+│       │   │   ├── DownloadActivity.kt、ExternalDownload.kt 外部下载入口与链接解析
+│       │   │   ├── DownloadController.kt、ThreadSelector.kt 下载窗口与网页保存
+│       │   │   └── DownloadService.kt、DownloadTask.kt、RangeDownload.kt 分段下载与文件保存
 │       │   ├── qr/
 │       │   │   ├── QrCode.kt      二维码编解码
 │       │   │   ├── QrScanActivity.kt 扫码界面

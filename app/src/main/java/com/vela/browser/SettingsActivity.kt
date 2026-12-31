@@ -316,10 +316,6 @@ class SettingsActivity : Activity() {
         toast("${name}已${if (value) "开启" else "关闭"}")
     }
 
-    private fun notAvailable(title: String, message: String) {
-        appAlert(title = title, message = message, positive = "知道了")
-    }
-
     // =====================================================================================
         
     // =====================================================================================
@@ -491,25 +487,19 @@ class SettingsActivity : Activity() {
         cat("脚本", PAGE_SCRIPTS)
         cat("关于", PAGE_ABOUT)
 
-        item("同步", "通用", PAGE_GENERAL)
         item("浏览器标识", "通用", PAGE_GENERAL)
         item("清除数据", "通用", PAGE_GENERAL)
         item("广告拦截", "通用", PAGE_ADBLOCK)
         item("网站设定", "通用", PAGE_SITES)
-        item("密码管理器", "通用", PAGE_GENERAL)
         item("夜间模式", "通用", PAGE_NIGHT)
         item("阅读模式", "通用", PAGE_READER)
         item("工具栏设置", "通用", PAGE_TOOLBAR)
         item("定制菜单", "通用", PAGE_MENU)
         item("定制长按菜单", "通用", PAGE_CTX_MENU)
-        item("语言", "通用", PAGE_GENERAL)
         item("主页", "通用", PAGE_GENERAL)
         item("搜索设置", "通用", PAGE_SEARCH)
         item("网页翻译", "通用 · 微软翻译 · OpenAI API · 模型 · 目标语言 · 翻译模式 · 替换翻译 · 双语对照", PAGE_TRANSLATION)
         item("屏幕方向", "通用", PAGE_GENERAL)
-        item("下载目录", "通用", PAGE_GENERAL)
-        item("下载器", "通用", PAGE_GENERAL)
-        item("外置视频播放器", "通用", PAGE_GENERAL)
         item("退出时清除数据", "通用", PAGE_GENERAL)
         item("字体", "通用", PAGE_GENERAL)
         item("操作设定", "通用", PAGE_ACTIONS)
@@ -534,7 +524,6 @@ class SettingsActivity : Activity() {
         item("应用主题", "通用 → 夜间模式", PAGE_NIGHT)
         // 通用 → 阅读模式
         item("字体大小", "通用 → 阅读模式", PAGE_READER)
-        item("开启阅读模式需要二次确认", "通用 → 阅读模式", PAGE_READER)
         // 通用 → 工具栏设置
         item("工具栏位置", "通用 → 工具栏设置", PAGE_TOOLBAR)
         item("全屏模式", "通用 → 工具栏设置", PAGE_TOOLBAR)
@@ -555,7 +544,6 @@ class SettingsActivity : Activity() {
         item("音量键翻页", "通用 → 操作设定", PAGE_ACTIONS)
         item("视频播放器手势", "通用 → 操作设定", PAGE_VIDEO_GESTURES)
         item("键盘快捷键", "通用 → 操作设定", PAGE_KEYBOARD)
-        item("悬浮球", "通用 → 操作设定", PAGE_ACTIONS)
 
         // 定制
         item("主页样式", "定制", PAGE_CUSTOM)
@@ -569,7 +557,6 @@ class SettingsActivity : Activity() {
         item("强制缩放", "高级", PAGE_ADVANCED)
         item("自动展示嗅探按钮", "高级", PAGE_ADVANCED)
         item("允许调试网页", "高级", PAGE_ADVANCED)
-        item("禁用 Custom Tabs", "高级", PAGE_ADVANCED)
         item("忽略 SSL 证书警告", "高级", PAGE_ADVANCED)
         // 脚本
         item("启用用户脚本", "脚本", PAGE_SCRIPTS)
@@ -588,17 +575,11 @@ class SettingsActivity : Activity() {
         
     // =====================================================================================
     private fun renderGeneral() {
-        addRow("同步") {
-            notAvailable("同步", "同步暂未提供：Vela 当前不包含云同步或账户同步功能，设置与数据仅保存在本机。")
-        }
         addRow("浏览器标识", uaName()) { chooseUa() }
         addRow("清除数据") { showClearDataSheet() }
                 
         addRow("广告拦截") { renderPage(PAGE_ADBLOCK) }
         addRow("网站设定") { openSiteSettings() }
-        addRow("密码管理器") {
-            notAvailable("密码管理器", "密码管理器暂未提供：Vela 当前未内置密码库，可使用系统的自动填充服务保存和填写密码。")
-        }
         addRow("夜间模式") { renderPage(PAGE_NIGHT) }
         addRow("阅读模式") { renderPage(PAGE_READER) }
         addRow("工具栏设置") { renderPage(PAGE_TOOLBAR) }
@@ -606,29 +587,17 @@ class SettingsActivity : Activity() {
         addRow("定制长按菜单") {
             openMenuEditor(PAGE_CTX_MENU, PAGE_GENERAL)
         }
-        addRow("语言", "跟随系统") {
-            notAvailable("语言", "当前仅提供简体中文界面并跟随系统语言，暂不支持切换其他语言。")
-        }
         addRow("主页", homepageSummary()) { chooseHomepage() }
         addRow("搜索设置") { renderPage(PAGE_SEARCH) }
         addRow(PAGE_TRANSLATION, TranslationSettings(this).provider) { renderPage(PAGE_TRANSLATION) }
         addRow("屏幕方向", orientationLabel(orientationMode())) { chooseOrientation() }
-        addRow("下载目录", "内部存储/Download/Vela") {
-            notAvailable("下载目录", "下载文件保存在「内部存储/Download/Vela」，由系统下载管理器管理，暂不支持更改下载目录。")
-        }
-        addRow("下载器", "系统下载管理器") {
-            notAvailable("下载器", "Vela 使用系统下载管理器（Android DownloadManager）下载文件，暂不支持切换其他下载器。")
-        }
-        addRow("外置视频播放器", "系统分享") {
-            notAvailable("外置视频播放器", "外置视频播放器选择暂未提供：当前视频由系统默认方式打开或分享，无法指定第三方播放器。")
-        }
         addRow("退出时清除数据", onOff(prefs.clearOnExit)) {
             prefs.clearOnExit = !prefs.clearOnExit
             renderContent()
             toastToggle("退出时清除数据", prefs.clearOnExit)
         }
         addRow("字体", "${prefs.textZoom}%") { chooseFontSize() }
-        addRow("操作设定", "手势，快捷方式，功能键") { renderPage(PAGE_ACTIONS) }
+        addRow("操作设定", "手势、音量键与键盘快捷键") { renderPage(PAGE_ACTIONS) }
         addRow("导入/导出书签") { showBookmarkSheet() }
         addRow("导入数据") { pickImportFile() }
         addRow("导出数据", "导出书签、设置、脚本和广告规则") { exportAllData() }
@@ -847,11 +816,6 @@ class SettingsActivity : Activity() {
 
     private fun renderReader() {
         addRow("字体大小", "${prefs.readerFont} sp") { chooseReaderFont() }
-        addRow("开启阅读模式需要二次确认", onOff(prefs.readerConfirm)) {
-            prefs.readerConfirm = !prefs.readerConfirm
-            renderContent()
-            toastToggle("阅读模式二次确认", prefs.readerConfirm)
-        }
     }
 
     private fun chooseReaderFont() {
@@ -943,11 +907,6 @@ class SettingsActivity : Activity() {
             try { WebView.setWebContentsDebuggingEnabled(privacy.webDebug) } catch (_: Exception) { }
             renderContent()
             toastToggle("允许调试网页", privacy.webDebug)
-        }
-        addRow("禁用 Custom Tabs", "${onOff(privacy.disableCustomTabs)} · 跳过第三方应用通过 Custom Tabs 打开链接时的中转页") {
-            privacy.disableCustomTabs = !privacy.disableCustomTabs
-            renderContent()
-            toastToggle("禁用 Custom Tabs", privacy.disableCustomTabs)
         }
         addRow("忽略 SSL 证书警告", "请小心，忽略 SSL 证书警告可能会使网站的连接不安全") { openSslIgnore() }
     }
@@ -1098,8 +1057,6 @@ class SettingsActivity : Activity() {
     // =====================================================================================
     private fun renderActions() {
 
-        // The bottom-bar gesture panel is already implemented by BottomBarGestures and is not
-        // duplicated here; the floating-button row is shown but its feature is not available.
         fun switchRow(title: String, value: Boolean, onChange: (Boolean) -> Unit) {
             content.addView(
                 appSwitchSettingRow(title, null, value, true, onChange),
@@ -1118,9 +1075,6 @@ class SettingsActivity : Activity() {
         }
         addRow("视频播放器手势") { renderPage(PAGE_VIDEO_GESTURES) }
         addRow("键盘快捷键") { renderPage(PAGE_KEYBOARD) }
-        addRow("悬浮球", "向上、下、左、右拖动悬浮球可设置对应动作") {
-            notAvailable("悬浮球", "当前版本暂未提供悬浮球功能。")
-        }
     }
 
     // =====================================================================================

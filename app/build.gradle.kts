@@ -37,8 +37,12 @@ android {
     }
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("debug")) { it.enable = false }
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    it.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+}
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     // Pure-Java QR encoder/decoder; no Google Play Services or camera library required.
     implementation("com.google.zxing:core:3.5.4")
 }

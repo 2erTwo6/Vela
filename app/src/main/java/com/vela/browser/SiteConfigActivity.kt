@@ -101,13 +101,7 @@ class SiteConfigActivity : Activity() {
         }
 
         addSection("内容")
-        addRow("布局缩放", "${cfg.layoutZoom}%") {
-            showLayoutZoomSheet(host, cfg.layoutZoom) { value ->
-                cfg.layoutZoom = value
-                commit()
-                render()
-            }
-        }
+        addRow("布局缩放", "${cfg.layoutZoom}%") { showLayoutZoomSetting() }
         addRow("字体大小", textSizeSummary()) { showTextSizeDialog() }
         addRow("浏览器标识", uaSummary()) { showUaDialog() }
         addRow("电脑模式", onOff(cfg.boolValue(SiteConfig.DESKTOP, prefs.desktopDefault), !cfg.override(SiteConfig.DESKTOP))) { showDesktopDialog() }
@@ -119,7 +113,6 @@ class SiteConfigActivity : Activity() {
         addSection("权限")
         addRow("麦克风", permissionSummary(cfg.microphone(), if (prefs.microphoneAskFirst) "优先询问" else "已禁止")) { showPermissionDialog("麦克风", SiteConfig.MICROPHONE, SiteConfig.MICROPHONE_ASK, if (prefs.microphoneAskFirst) 3 else 2) { cfg.setMicrophone(it) } }
         addRow("摄像头", permissionSummary(cfg.camera(), if (prefs.cameraAskFirst) "优先询问" else "已禁止")) { showPermissionDialog("摄像头", SiteConfig.CAMERA, SiteConfig.CAMERA_ASK, if (prefs.cameraAskFirst) 3 else 2) { cfg.setCamera(it) } }
-        addRow("剪贴板", permissionSummary(cfg.clipboard(), permLabel(prefs.clipboardPolicy))) { showPermissionDialog("剪贴板", SiteConfig.CLIPBOARD, SiteConfig.CLIPBOARD_ASK, prefs.clipboardPolicy) { cfg.setClipboard(it) } }
         addRow("打开应用", permissionSummary(cfg.openApp(), permLabel(prefs.openAppPolicy))) { showPermissionDialog("打开应用", SiteConfig.OPEN_APP, SiteConfig.OPEN_APP_ASK, prefs.openAppPolicy) { cfg.setOpenApp(it) } }
         addRow(
             "页面重定向",
@@ -133,11 +126,47 @@ class SiteConfigActivity : Activity() {
 
         addSection("高级")
         addRow("JavaScript", allowBlock(cfg.boolValue(SiteConfig.JAVASCRIPT, prefs.jsEnabled), !cfg.override(SiteConfig.JAVASCRIPT))) { showJsDialog() }
-        addRow("返回不重载", onOff(cfg.boolValue(SiteConfig.SMART_BACK, prefs.smartBack), !cfg.override(SiteConfig.SMART_BACK))) { showSmartBackDialog() }
     }
 
     private fun commit() {
         store.put(host, cfg)
+    }
+
+    private fun showLayoutZoomSetting() {
+        val jsEnabled = if (cfg.override(SiteConfig.JAVASCRIPT)) {
+            cfg.flagValue(SiteConfig.JAVASCRIPT)
+        } else {
+            prefs.jsEnabled
+        }
+        if (jsEnabled) {
+            openLayoutZoomSheet()
+            return
+        }
+        val message = buildString {
+            append("布局缩放需要启用 JavaScript 才能重排页面。\n\n")
+            append("当前网站设定已关闭 JavaScript，是否开启并继续？")
+            if (!cfg.isEnabled()) append("\n\n开启后请启用当前网站设定，布局缩放才会生效。")
+        }
+        appAlert(
+            title = "需要 JavaScript",
+            message = message,
+            positive = "开启并继续",
+            negative = "取消",
+            onPositive = {
+                cfg.setJs(true)
+                commit()
+                render()
+                openLayoutZoomSheet()
+            }
+        )
+    }
+
+    private fun openLayoutZoomSheet() {
+        showLayoutZoomSheet(host, cfg.layoutZoom) { value ->
+            cfg.layoutZoom = value
+            commit()
+            render()
+        }
     }
 
     private fun resetCfg() {
@@ -305,20 +334,6 @@ class SiteConfigActivity : Activity() {
                 0 -> cfg.clearOverride(SiteConfig.JAVASCRIPT)
                 1 -> cfg.setJs(true)
                 2 -> cfg.setJs(false)
-            }
-            commit(); render()
-        }
-    }
-
-    private fun showSmartBackDialog() {
-        val g = prefs.smartBack
-        val items = listOf("${if (g) "打开" else "关闭"}（默认）" to null, "打开" to null, "关闭" to null)
-        val current = if (!cfg.override(SiteConfig.SMART_BACK)) 0 else if (cfg.flagValue(SiteConfig.SMART_BACK)) 1 else 2
-        appChoiceSheet("返回不重载", items, current) { i ->
-            when (i) {
-                0 -> cfg.clearOverride(SiteConfig.SMART_BACK)
-                1 -> cfg.setSmartBack(true)
-                2 -> cfg.setSmartBack(false)
             }
             commit(); render()
         }

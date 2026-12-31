@@ -1,9 +1,11 @@
 package com.vela.browser.download
 
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import com.vela.browser.AppDialogBox
 import com.vela.browser.AppToast
 import com.vela.browser.MainActivity
 import com.vela.browser.PageScripts
@@ -13,6 +15,29 @@ import com.vela.browser.data.UrlTools
 import com.vela.browser.data.bytesText
 import com.vela.browser.tabs.BrowserTab
 import com.vela.browser.toast
+
+internal fun Activity.confirmDownload(
+    url: String,
+    name: String,
+    length: Long = -1,
+    onCancel: (() -> Unit)? = null,
+    onDownload: (Int) -> Unit
+): AppDialogBox {
+    val host = UrlTools.rawHost(url)
+    val size = if (length > 0) length.bytesText() else "未知大小"
+    val threads = ThreadSelector(this)
+    return appAlert(
+        "下载文件？", "$name\n$host\n$size", positive = "下载", negative = "取消",
+        extraView = threads, onPositive = { onDownload(threads.count) },
+        onNegative = onCancel, onDismiss = onCancel
+    )
+}
+
+internal fun downloadMime(name: String, mime: String?): String {
+    if (!mime.isNullOrBlank()) return mime
+    val ext = name.substringAfterLast('.', "").lowercase()
+    return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+}
 
 /**
  * Handles page-initiated downloads (normal HTTP/HTTPS, data: and blob: URLs), storage
@@ -67,22 +92,15 @@ class DownloadController(private val activity: MainActivity) {
         length: Long
     ) {
         val name = DownloadStore.guessName(url, disposition, mime)
-        val host = UrlTools.rawHost(url)
-        val size = if (length > 0) length.bytesText() else "未知大小"
-        activity.appAlert("下载文件？", "$name\n$host\n$size", positive = "下载", negative = "取消", onPositive = {
-            var m = mime
-            if (m.isNullOrBlank()) {
-                val ext = name.substringAfterLast('.', "").lowercase()
-                m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            }
+        activity.confirmDownload(url, name, length) { threads ->
             val cookie = try { CookieManager.getInstance().getCookie(url) } catch (_: Exception) { null }
             val rec = activity.downloads.enqueue(
-                url, name, m ?: "application/octet-stream",
+                url, name, downloadMime(name, mime),
                 userAgent.ifBlank { tab.effectiveUa(tab.url) },
-                tab.url, cookie ?: "", tab.title
+                tab.url, cookie ?: "", tab.title, threads
             )
             if (rec != null) showDownload("开始下载", rec.fileName)
-        })
+        }
     }
 
     fun onBlobDownload(tab: BrowserTab, mime: String, base64: String, name: String) {

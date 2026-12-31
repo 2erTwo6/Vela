@@ -223,11 +223,9 @@ data class SiteConfig(
         else if (uaChoice != DEFAULT_UA) parts.add("UA " + uaLabel(uaChoice))
         if (override(MICROPHONE) || override(MICROPHONE_ASK)) parts.add("麦克风 " + permLabel(microphone()))
         if (override(CAMERA) || override(CAMERA_ASK)) parts.add("摄像头 " + permLabel(camera()))
-        if (override(CLIPBOARD) || override(CLIPBOARD_ASK)) parts.add("剪贴板 " + permLabel(clipboard()))
         if (override(OPEN_APP) || override(OPEN_APP_ASK)) parts.add("打开应用 " + permLabel(openApp()))
         if (override(LOCATION) || override(LOCATION_ASK)) parts.add("位置 " + permLabel(location()))
         if (override(PAGE_REDIRECT)) parts.add(if (flagValue(PAGE_REDIRECT)) "跨站跳转前询问" else "允许跨站跳转")
-        if (override(SMART_BACK)) parts.add(if (flagValue(SMART_BACK)) "返回不重载" else "返回重载")
         if (night != null) parts.add(if (night == 1) "夜间模式" else "日间模式")
         return parts.joinToString(" · ")
     }
