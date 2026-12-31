@@ -11,9 +11,10 @@ object AppMenuCatalog {
      
     const val SETTINGS_ID = 10
     const val LAYOUT_ZOOM_ID = 42
+    const val PAGE_INFO_ID = 43
 
     val DEFAULT_DISPLAYED: IntArray = intArrayOf(
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, PAGE_INFO_ID, 16, 17, 18, 19,
         LAYOUT_ZOOM_ID, 25, 34, 33, 30, 28, 29, 31, 35
     )
 
@@ -32,6 +33,7 @@ object AppMenuCatalog {
         AppMenuEntry(12, "保存", R.drawable.ic_ui_menu_save),
         AppMenuEntry(14, "翻译", R.drawable.ic_ui_menu_translate),
         AppMenuEntry(15, "源码", R.drawable.ic_ui_menu_source),
+        AppMenuEntry(PAGE_INFO_ID, "页面信息", R.drawable.ic_ui_ctx_page_info),
         AppMenuEntry(16, "全屏", R.drawable.ic_ui_menu_fullscreen),
         AppMenuEntry(17, "有图模式", R.drawable.ic_ui_menu_image_mode),
         AppMenuEntry(18, "资源嗅探", R.drawable.ic_ui_menu_resource),
@@ -99,12 +101,17 @@ class MenuConfigStore(context: Context) {
      
     fun displayedMenus(): IntArray {
         val raw = sp.getString(KEY_DISPLAYED, null) ?: return AppMenuCatalog.DEFAULT_DISPLAYED.copyOf()
-        val ids = parseIntArray(raw)
-        val zoom = AppMenuCatalog.LAYOUT_ZOOM_ID
+        val ids = parseIntArray(raw).toMutableList()
+        val hidden = hiddenMenus()
         // Older customized menus have no entry on either side. Respect explicit hiding.
-        if (zoom in ids || zoom in hiddenMenus()) return ids
-        val font = ids.indexOf(29)
-        return ids.toMutableList().apply { add(if (font >= 0) font + 1 else size, zoom) }.toIntArray()
+        fun insertMissing(id: Int, after: Int) {
+            if (id in ids || id in hidden) return
+            val anchor = ids.indexOf(after)
+            ids.add(if (anchor >= 0) anchor + 1 else ids.size, id)
+        }
+        insertMissing(AppMenuCatalog.LAYOUT_ZOOM_ID, after = 29)
+        insertMissing(AppMenuCatalog.PAGE_INFO_ID, after = 15)
+        return ids.toIntArray()
     }
 
     fun hiddenMenus(): IntArray {

@@ -16,7 +16,7 @@ data class SiteConfig(
     var layoutZoom: Int = 100
 ) {
     companion object {
-        val LAYOUT_ZOOM_RANGE = 50..200 step 5
+        val LAYOUT_ZOOM_RANGE = 50..200
         const val DEFAULT_UA = -1000
         const val CUSTOM_UA = -999
 

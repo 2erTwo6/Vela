@@ -13,7 +13,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-internal const val DEFAULT_THREADS = 4
+internal const val DEFAULT_THREADS = 8
 internal const val MAX_THREADS = 64
 
 /** One transfer. The coordinator runs outside the shared pool used for byte ranges. */

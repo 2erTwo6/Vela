@@ -55,8 +55,8 @@ class RangeDownloadTest {
         assertArrayEquals(expected, file.readBytes())
     }
 
-    @Test fun fourParallelRequestsReassembleUnevenRanges() {
-        val ready = CountDownLatch(4)
+    @Test fun defaultEightParallelRequestsReassembleUnevenRanges() {
+        val ready = CountDownLatch(8)
         val parallel = AtomicInteger()
         serve { range ->
             if (range != "bytes=0-0") {
@@ -68,7 +68,7 @@ class RangeDownloadTest {
             partial(checkNotNull(range))
         }
         download()
-        assertEquals(4, parallel.get())
+        assertEquals(8, parallel.get())
     }
 
     @Test fun maximumAndInvalidCounts() {

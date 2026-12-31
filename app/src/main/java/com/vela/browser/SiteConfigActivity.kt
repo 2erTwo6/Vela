@@ -139,7 +139,7 @@ class SiteConfigActivity : Activity() {
             prefs.jsEnabled
         }
         if (jsEnabled) {
-            openLayoutZoomSheet()
+            openLayoutZoomDialog()
             return
         }
         val message = buildString {
@@ -156,13 +156,13 @@ class SiteConfigActivity : Activity() {
                 cfg.setJs(true)
                 commit()
                 render()
-                openLayoutZoomSheet()
+                openLayoutZoomDialog()
             }
         )
     }
 
-    private fun openLayoutZoomSheet() {
-        showLayoutZoomSheet(host, cfg.layoutZoom) { value ->
+    private fun openLayoutZoomDialog() {
+        showLayoutZoomDialog(host, cfg.layoutZoom) { value ->
             cfg.layoutZoom = value
             commit()
             render()

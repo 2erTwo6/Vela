@@ -336,7 +336,6 @@ internal class BrowserPage(private val tab: BrowserTab) {
         applyLayoutZoomViewport()
     }
 
-    /** Applies a slider value without persisting it yet. */
     fun previewLayoutZoom(value: Int) {
         webView.layoutZoom = value
         applyLayoutZoomViewport()

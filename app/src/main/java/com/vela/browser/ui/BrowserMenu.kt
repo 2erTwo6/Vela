@@ -47,7 +47,7 @@ class BrowserMenu(private val activity: MainActivity) {
         val favorite = tab != null && !tab.isHome && library.findFavorite(tab.url) != null
 
         val onHome = tab == null || tab.isHome
-        val disabledOnHome = onHome && id in intArrayOf(12, 14, 29, 33)
+        val disabledOnHome = onHome && id in intArrayOf(12, 14, 29, 33, AppMenuCatalog.PAGE_INFO_ID)
         fun item(icon: Int, label: String, active: Boolean = false) =
             AppMenuVisual(icon, label, active, enabled = !disabledOnHome)
         return when (id) {
@@ -66,6 +66,7 @@ class BrowserMenu(private val activity: MainActivity) {
             14 -> if (tab?.page?.translation?.active == true) item(R.drawable.ic_ui_menu_translate, "原文", true)
                 else item(R.drawable.ic_ui_menu_translate, "翻译")
             15 -> AppMenuVisual(R.drawable.ic_ui_menu_source, "源码")
+            AppMenuCatalog.PAGE_INFO_ID -> item(R.drawable.ic_ui_ctx_page_info, "页面信息")
             16 -> if (prefs.fullscreen) AppMenuVisual(R.drawable.ic_ui_menu_fullscreen_exit, "关闭全屏", true) else AppMenuVisual(R.drawable.ic_ui_menu_fullscreen, "全屏")
             17 -> if (imageOn) AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "有图模式", true) else AppMenuVisual(R.drawable.ic_ui_menu_image_mode, "无图模式")
             18 -> AppMenuVisual(R.drawable.ic_ui_menu_resource, "资源嗅探")
@@ -347,6 +348,7 @@ class BrowserMenu(private val activity: MainActivity) {
             12 -> activity.downloadController.savePage()
             14 -> translatePage()
             15 -> if (tab != null && !tab.isHome) tab.viewSource() else activity.toast("请先打开网页")
+            AppMenuCatalog.PAGE_INFO_ID -> showPageInfo()
             16 -> activity.setFullscreenMode(!prefs.fullscreen)
             17 -> toggleImages()
             18 -> showMediaSniffer()
@@ -553,17 +555,17 @@ class BrowserMenu(private val activity: MainActivity) {
                             other.applySettings(other.url)
                         }
                     }
-                    showLayoutZoomSheet(host, store)
+                    showLayoutZoomDialog(host, store)
                 }
             )
             return
         }
-        showLayoutZoomSheet(host, store)
+        showLayoutZoomDialog(host, store)
     }
 
-    private fun showLayoutZoomSheet(host: String, store: SiteConfigStore) {
+    private fun showLayoutZoomDialog(host: String, store: SiteConfigStore) {
         val config = store.get(host) ?: SiteConfig()
-        activity.showLayoutZoomSheet(
+        activity.showLayoutZoomDialog(
             host, store.effectiveLayoutZoom(host),
             confirmEnable = !config.isEnabled() && !config.appEmpty(),
             preview = { value ->
@@ -585,6 +587,11 @@ class BrowserMenu(private val activity: MainActivity) {
         }
     }
 
+    private fun showPageInfo() {
+        val tab = activity.current?.takeUnless { it.isHome } ?: return activity.toast("请先打开网页")
+        tab.requestPageInfo { json -> if (activity.current === tab) activity.onPageInfo(json) }
+    }
+
     private fun showToolsSheet() {
         val s = activity.showSheet("工具箱")
         val pal = s.pal
@@ -595,7 +602,7 @@ class BrowserMenu(private val activity: MainActivity) {
         add(R.drawable.ic_ui_menu_layout_zoom, "布局缩放") { showLayoutZoom() }
         add(R.drawable.ic_headphones, if (activity.ttsBar.visibility == View.VISIBLE) "停止朗读" else "朗读网页") { activity.startOrStopTts() }
         add(R.drawable.ic_phone, "屏幕方向", "自动 / 竖屏 / 横屏") { chooseOrientation() }
-        add(R.drawable.ic_info, "页面信息") { activity.current?.takeIf { !it.isHome }?.requestPageInfo { json -> activity.onPageInfo(json) } ?: activity.toast("请先打开网页") }
+        add(R.drawable.ic_info, "页面信息") { showPageInfo() }
         add(R.drawable.ic_code, "查看源码") { activity.current?.takeIf { !it.isHome }?.viewSource() ?: activity.toast("请先打开网页") }
         add(R.drawable.ic_save, "保存网页") { activity.downloadController.savePage() }
         add(R.drawable.ic_print, "打印 / 保存为 PDF") { printPage() }
