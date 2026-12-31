@@ -488,7 +488,19 @@ object AppToast {
     private var current: View? = null
     private var hide = Runnable { }
 
-    fun show(activity: Activity, message: String, durationMs: Long = 1600L, action: String? = null, onAction: (() -> Unit)? = null) {
+    fun showDownload(activity: Activity, status: String, fileName: String, onView: () -> Unit) {
+        show(activity, "$status：", 3500L, "查看", fileName, onView)
+    }
+
+    fun show(
+        activity: Activity,
+        message: String,
+        durationMs: Long = 1600L,
+        action: String? = null,
+        fileName: String? = null,
+        onAction: (() -> Unit)? = null
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
         dismissNow()
         val content = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         val pal = activity.palette()
@@ -501,18 +513,32 @@ object AppToast {
             isClickable = action != null
             if (action == null) importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        bar.addView(TextView(activity).apply {
-            text = message
+        fun label(value: String) = TextView(activity).apply {
+            text = value
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(0xFFDEDEDE.toInt())
-            maxLines = 3
-            maxWidth = activity.dp(320)
-            ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false
-        }, LinearLayout.LayoutParams(if (action == null) ViewGroup.LayoutParams.WRAP_CONTENT else 0, ViewGroup.LayoutParams.WRAP_CONTENT, if (action == null) 0f else 1f))
+        }
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        if (fileName != null) {
+            // Only the filename shrinks, leaving the status and action intact.
+            bar.addView(label(message).apply { setSingleLine() }, wrap, wrap)
+            bar.addView(label(fileName).apply {
+                setSingleLine()
+                maxWidth = activity.dp(320)
+                ellipsize = TextUtils.TruncateAt.MIDDLE
+            }, LinearLayout.LayoutParams(wrap, wrap, 1f))
+        } else {
+            bar.addView(label(message).apply {
+                maxLines = 3
+                maxWidth = activity.dp(320)
+                ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(if (action == null) wrap else 0, wrap, if (action == null) 0f else 1f))
+        }
         if (action != null) {
             bar.addView(TextView(activity).apply {
                 text = action.uppercase()
+                setSingleLine()
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(pal.accent)
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)

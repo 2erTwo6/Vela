@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import android.util.Base64
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import com.vela.browser.AppToast
 import com.vela.browser.MainActivity
 import com.vela.browser.PageScripts
 import com.vela.browser.appAlert
@@ -21,6 +22,10 @@ class DownloadController(private val activity: MainActivity) {
 
     private var pendingDownloadAction: (() -> Unit)? = null
 
+    private fun showDownload(status: String, fileName: String) {
+        AppToast.showDownload(activity, status, fileName) { activity.openLibrary("downloads") }
+    }
+
     fun onDownloadRequest(
         tab: BrowserTab,
         url: String,
@@ -36,7 +41,7 @@ class DownloadController(private val activity: MainActivity) {
         }
         if (url.startsWith("data:", true)) {
             val rec = activity.downloads.saveDataUrl(url, mime ?: "", DownloadStore.guessName("data", disposition, mime))
-            if (rec != null) activity.toast("已保存到 下载/Vela/${rec.fileName}") else activity.toast("保存失败")
+            if (rec != null) showDownload("已保存", rec.fileName) else activity.toast("保存失败")
             return
         }
         if (!url.startsWith("http://", true) && !url.startsWith("https://", true)) {
@@ -76,7 +81,7 @@ class DownloadController(private val activity: MainActivity) {
                 userAgent.ifBlank { tab.effectiveUa(tab.url) },
                 tab.url, cookie ?: "", tab.title
             )
-            if (rec != null) activity.toast("开始下载：${rec.fileName}")
+            if (rec != null) showDownload("开始下载", rec.fileName)
         })
     }
 
@@ -94,7 +99,7 @@ class DownloadController(private val activity: MainActivity) {
                 if (!ext.isNullOrBlank()) fileName = "$fileName.$ext"
             }
             val rec = activity.downloads.saveBytes(fileName, m, bytes, "blob:", tab.title)
-            if (rec != null) activity.toast("已保存到 下载/Vela/${rec.fileName}")
+            if (rec != null) showDownload("已保存", rec.fileName)
         } catch (e: Exception) {
             activity.toast("保存失败：${e.localizedMessage ?: ""}")
         }
@@ -110,7 +115,7 @@ class DownloadController(private val activity: MainActivity) {
                 val name = UrlTools.fileSafe(tab.title.ifBlank { "网页" }) + ".html"
                 val bytes = source.toByteArray(Charsets.UTF_8)
                 val rec = activity.downloads.saveBytes(name, "text/html", bytes, tab.url, tab.title)
-                if (rec != null) activity.toast("网页已保存到 下载/Vela/${rec.fileName}") else activity.toast("保存失败")
+                if (rec != null) showDownload("网页已保存", rec.fileName) else activity.toast("保存失败")
             }
         }
     }

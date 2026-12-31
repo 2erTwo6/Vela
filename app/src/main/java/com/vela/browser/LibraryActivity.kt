@@ -944,7 +944,7 @@ class LibraryActivity : Activity() {
             val ua = try { WebSettings.getDefaultUserAgent(this) } catch (_: Exception) { "" }
             val rec = downloads.enqueue(url, name, mime, ua, "", "", name)
             if (rec != null) {
-                toast("开始下载：${rec.fileName}")
+                AppToast.showDownload(this, "开始下载", rec.fileName) { scroll.smoothScrollTo(0, 0) }
                 if (editing) {
                     editing = false
                     selectedIds.clear()
@@ -986,8 +986,8 @@ class LibraryActivity : Activity() {
                     startDownloadTicker()
                 }
             )
-            DownloadInfo.STATUS_PAUSED -> toast("下载已暂停：${rec.fileName}")
-            else -> toast("正在下载：${rec.fileName}")
+            DownloadInfo.STATUS_PAUSED -> AppToast.show(this, "下载已暂停：", fileName = rec.fileName)
+            else -> AppToast.show(this, "正在下载：", fileName = rec.fileName)
         }
     }
 
